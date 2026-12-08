@@ -1,6 +1,6 @@
 /* =====================================================================
    GENE POOL — a 1v1 card game about eukaryotic gene regulation
-   Static site. Multiplayer through Playroom Kit (no backend, no build).
+   Static site. Multiplayer is free peer-to-peer WebRTC through net.js (no backend, no build, no account).
 
    HOW THE NETWORKING WORKS (read this if you want to change the rules)
    ---------------------------------------------------------------------
@@ -19,7 +19,6 @@
 
 /* ------------------------------ CONFIG ------------------------------ */
 const CONFIG = {
-  GAME_ID: '',            // Optional: paste your free gameId from https://joinplayroom.com
   STARTING_LIVES: 3,
   HAND_SIZE: 3,           // factor cards you start with (your gene needs 5!)
   COPIES_PER_TYPE: 3,     // 12 factors x 3 copies = 36 cards in the Factor Deck
@@ -27,11 +26,6 @@ const CONFIG = {
   GO_AGAIN_ON_HIT: true,  // true = a successful ask lets you ask again (keeps rounds short)
   STEP_DELAY: 700,        // ms pause before automatic replies (so people can follow along)
   TICK_MS: 250,           // how often we check for new shared state
-  PLAYROOM_FALLBACKS: [   // tried only if the <script> tag in index.html failed
-    'https://unpkg.com/playroomkit/multiplayer.full.umd.js',
-    'https://cdn.jsdelivr.net/npm/playroomkit/multiplayer.full.js',
-    'https://cdn.jsdelivr.net/npm/playroomkit/multiplayer.full.umd.js'
-  ]
 };
 
 /* ------------------------------- DATA ------------------------------- */
@@ -858,21 +852,7 @@ document.addEventListener('click', e => {
 
 /* ------------------------------- BOOT ------------------------------- */
 function ensurePlayroom() {
-  return new Promise((resolve, reject) => {
-    const have = () => window.Playroom || window.PlayroomKit;
-    if (have()) { window.Playroom = have(); return resolve(); }
-    const urls = CONFIG.PLAYROOM_FALLBACKS.slice();
-    const next = () => {
-      const u = urls.shift();
-      if (!u) return reject(new Error('Could not load Playroom Kit from the CDN.'));
-      const s = document.createElement('script');
-      s.src = u;
-      s.onload = () => { if (have()) { window.Playroom = have(); resolve(); } else next(); };
-      s.onerror = next;
-      document.head.appendChild(s);
-    };
-    next();
-  });
+  return window.Playroom ? Promise.resolve() : Promise.reject(new Error('Networking (net.js) did not load.'));
 }
 
 function onJoin(player) {
@@ -891,9 +871,7 @@ async function boot() {
   try {
     await ensurePlayroom();
     try { Playroom.onPlayerJoin(onJoin); } catch (e) { /* some builds need insertCoin first */ }
-    const opts = { maxPlayersPerRoom: 2, skipLobby: false };
-    if (CONFIG.GAME_ID) opts.gameId = CONFIG.GAME_ID;
-    await Playroom.insertCoin(opts);
+    await Playroom.insertCoin();
     me = Playroom.myPlayer().id;
     Playroom.onPlayerJoin(onJoin);       // safe to call twice; onJoin ignores repeats
     render();
@@ -903,7 +881,7 @@ async function boot() {
     console.error(err);
     $('#app').innerHTML = `<div class="center"><div class="logo big">Gene<span>Pool</span></div>
       <h2>Couldn't connect</h2><p>${esc(err && err.message ? err.message : err)}</p>
-      <p class="muted">Check your internet connection and reload. If it keeps happening, the Playroom CDN link in index.html may have changed.</p></div>`;
+      <p class="muted">Check your internet connection and reload. If you are joining a friend, make sure they still have the game open.</p></div>`;
   }
 }
 
