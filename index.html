@@ -21,9 +21,9 @@
   </div>
   <div id="toasts" aria-live="polite"></div>
 
-  <!-- Playroom Kit: browser (UMD) build. Exposes the global `Playroom`.
-       If this tag fails to load, game.js automatically tries backup CDNs. -->
-  <script src="https://unpkg.com/playroomkit/multiplayer.full.umd.js" crossorigin="anonymous"></script>
+  <!-- Networking: PeerJS (free WebRTC, no account needed) + our small adapter, then the game. -->
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="net.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
