@@ -1,5 +1,6 @@
 /* GENE POOL — styles
    Palette: indigo bench, glass-white slides, teal (you) vs pink (opponent) */
+/* Cards: regulators (.card.type), cells (.card.cell), events (.card.event) */
 :root {
   --bench: #221f4b;
   --bench-deep: #17153a;
@@ -56,6 +57,7 @@ button:disabled { cursor: not-allowed; }
 .ghost { background: transparent; border-color: var(--line); color: var(--text); padding: .4rem .9rem; font-weight: 600; font-size: .9rem; }
 .ghost:hover { background: rgba(255, 255, 255, .08); }
 .danger { background: var(--bad); color: #3a1208; }
+.primary.alt { background: #ffd36b; color: #3a2a05; }
 
 /* ---------- layout ---------- */
 .shell { max-width: 1120px; margin: 0 auto; padding: 14px 16px 40px; display: grid; gap: 14px; }
@@ -120,13 +122,13 @@ button:disabled { cursor: not-allowed; }
   border: 2px solid rgba(255, 255, 255, .35);
   background: repeating-linear-gradient(45deg, #4b46a8 0 8px, #3f3b95 8px 16px);
 }
-.pile.type .back { background: repeating-linear-gradient(45deg, #2b6b8f 0 8px, #245b7a 8px 16px); }
+.pile.reg .back { background: repeating-linear-gradient(45deg, #2b6b8f 0 8px, #245b7a 8px 16px); }
 .pile.event .back { background: repeating-linear-gradient(45deg, #9b3a78 0 8px, #86306a 8px 16px); }
 .back span { background: var(--glass); color: var(--ink); font-family: var(--display); font-weight: 800; padding: 3px 10px; border-radius: 999px; font-size: .85rem; }
 .plabel { text-align: center; font-weight: 700; }
 .plabel small { display: block; color: var(--muted); font-weight: 500; }
 .tokens { position: absolute; z-index: 2; left: 50%; bottom: -10px; transform: translateX(-50%); display: flex; gap: 6px; }
-.token { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, .4); animation: drop .35s ease-out; }
+.token { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: .72rem; font-weight: 800; color: #14122e; border: 3px solid #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, .4); animation: drop .35s ease-out; }
 .token.me { background: var(--you); }
 .token.them { background: var(--them); }
 @keyframes drop { from { transform: translateY(-26px) scale(1.3); opacity: 0; } }
@@ -142,12 +144,12 @@ button:disabled { cursor: not-allowed; }
   border-top: 8px solid var(--c); display: grid; grid-template-rows: 1fr auto; justify-items: center; padding: 6px 4px 8px;
   box-shadow: 0 4px 10px rgba(0, 0, 0, .3); position: relative;
 }
-.card.type .shape { width: 64px; height: 64px; align-self: center; fill: var(--c); stroke: rgba(28, 27, 58, .35); stroke-width: 3; }
+.card.type .ricon { font-size: 2.3rem; line-height: 1; align-self: center; }
 .clabel { font-size: .72rem; line-height: 1.1; text-align: center; font-weight: 600; }
 .clabel::first-line { font-weight: 800; }
 .card.type.target { outline: 4px solid var(--you); outline-offset: 2px; }
 .card.type.mini { --card-w: 62px; --card-h: 88px; border-top-width: 6px; }
-.card.type.mini .shape { width: 40px; height: 40px; }
+.card.type.mini .ricon { font-size: 1.5rem; }
 .card.type.mini .clabel { font-size: .6rem; }
 
 /* ---------- my area ---------- */
@@ -171,16 +173,16 @@ button:disabled { cursor: not-allowed; }
 .ask { display: grid; gap: 10px; }
 .ask.off { opacity: .55; }
 .ask .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.rl { width: 52px; font-weight: 700; color: var(--muted); }
+.rl { width: 100px; font-weight: 700; color: var(--muted); }
 .opts { display: flex; gap: 8px; flex-wrap: wrap; }
-.sw, .sh {
+.sw {
   display: inline-flex; align-items: center; gap: 8px; padding: .5rem .9rem; border-radius: 999px;
   background: var(--bench-lift); border: 2px solid var(--line); font-weight: 600;
 }
-.sw i { width: 16px; height: 16px; border-radius: 50%; background: var(--c); border: 2px solid rgba(255, 255, 255, .8); }
-.sh .shape { width: 18px; height: 18px; fill: var(--text); }
-.sw.sel, .sh.sel { border-color: var(--you); background: rgba(53, 224, 192, .18); }
-.sw:hover:not(:disabled), .sh:hover:not(:disabled) { border-color: var(--muted); }
+.sw { border-left: 6px solid var(--c); }
+.sw .ic { font-size: 1.05rem; line-height: 1; }
+.sw.sel { border-color: var(--you); background: rgba(53, 224, 192, .18); }
+.sw:hover:not(:disabled) { border-color: var(--muted); }
 .ask .actions { margin-top: 4px; }
 
 .hand { display: flex; flex-wrap: wrap; gap: 10px; min-height: var(--card-h); }
@@ -221,7 +223,7 @@ button:disabled { cursor: not-allowed; }
 }
 @media (max-width: 560px) {
   :root { --card-w: 74px; --card-h: 104px; }
-  .card.type .shape { width: 48px; height: 48px; }
+  .card.type .ricon { font-size: 1.8rem; }
   .clabel { font-size: .62rem; }
   .duel { grid-template-columns: 1fr; }
   .piles { padding: 12px 8px; gap: 6px; }
@@ -231,3 +233,31 @@ button:disabled { cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- chromatin + gene status ---------- */
+.chrom { font-weight: 700; }
+.chrom.open { color: var(--you); }
+.chrom.shut { color: var(--bad); }
+.panel.them .chrom.open { color: var(--them); }
+
+/* ---------- cell cards ---------- */
+.card.cell {
+  width: 112px; padding: 8px 6px 10px; border-radius: 14px; background: var(--glass); color: var(--ink);
+  border-top: 8px solid var(--c); display: grid; justify-items: center; gap: 2px; text-align: center;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, .3); font-size: .78rem; line-height: 1.15;
+}
+.card.cell b { font-family: var(--display); font-size: .92rem; }
+.card.cell span { font-weight: 600; opacity: .75; }
+.cellsvg { width: 72px; height: 72px; fill: var(--c); stroke: rgba(28, 27, 58, .4); stroke-width: 3; }
+.cellsvg .nuc { fill: #fff; fill-opacity: .85; stroke: rgba(28, 27, 58, .45); stroke-width: 2.5; }
+.cellsvg .dots { fill: #fff; stroke: none; }
+.cellsvg .dimple { fill: rgba(28, 27, 58, .22); stroke: none; }
+.cellsvg .arms { fill: none; stroke: var(--c); }
+.cellrow { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+.cellinfo { display: grid; gap: 6px; flex: 1; min-width: 220px; }
+.gene { justify-self: start; padding: .2rem .8rem; border-radius: 999px; font-weight: 800; border: 2px solid var(--line); }
+.gene.off { color: var(--bad); border-color: var(--bad); }
+.gene.on { color: #0c2a26; background: var(--you); border-color: var(--you); }
+.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: .92rem; }
+.checks .ok b { color: var(--good); }
+.checks .no b { color: var(--bad); }
