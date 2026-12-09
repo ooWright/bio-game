@@ -11,7 +11,6 @@ const CONFIG = {
   COPIES_PER_REG: 3,       // copies of each regulator card in the Regulator Deck
   PROTEIN_TO_WIN: 3,       // functional protein copies needed to win the round
   MRNA_TO_WIN: 3,          // mRNA copies needed (the gene must stay ON across turns) to make protein
-  MISSES_FOR_EVENT: 3,     // "no"s in a row before the asker draws an Event card
   GO_AGAIN_ON_HIT: false,  // true = a "yes" lets the asker ask again
   BOT_NAME: 'Helix',
   BOT_BLUFF_CHANCE: 0.2,   // chance the bot asks for a card it does not need
@@ -67,64 +66,6 @@ const CELL_SVG = {
   neuron: '<path d="M50 30 L50 6 M30 40 L8 24 M70 40 L92 24 M34 62 L12 88 M66 62 L88 88" stroke-width="7" stroke-linecap="round" class="arms"/><circle cx="50" cy="50" r="24"/>'
 };
 
-// Event Deck: things that happen in the body and change regulation. fx.type decides what happens (see runEvent).
-const EVENTS = {
-  tutorAny:   { n: 2, tone: 'boost', icon: '💊', title: 'Hormone signal',
-                text: 'A hormone enters the cell and switches on the right factors. Find ANY regulator card in the Regulator Deck and add it to your hand. Then shuffle.',
-                fx: { type: 'tutor' } },
-  tutorEnh:   { n: 1, tone: 'boost', icon: '📣', title: 'Growth factor',
-                text: 'A growth signal reaches the nucleus. Find the ENHANCER in the Regulator Deck and add it to your hand. (None left? Draw 1.)',
-                fx: { type: 'tutor', fixed: 'enhancer' } },
-  tutorAct:   { n: 1, tone: 'boost', icon: '🧑‍🔬', title: 'Cell identity signal',
-                text: 'Signals from nearby tissue say who the cell is. Find YOUR cell\'s activator in the Regulator Deck and add it to your hand. (None left? Draw 1.)',
-                fx: { type: 'tutor', mine: 'act' } },
-  tutorDna:   { n: 1, tone: 'boost', icon: '🧬', title: 'DNA scan',
-                text: 'Find any DNA element (Promoter, Enhancer or Silencer) in the Regulator Deck and add it to your hand. Then shuffle.',
-                fx: { type: 'tutor', kind: 'dna' } },
-  tutorBasal: { n: 1, tone: 'boost', icon: '🍽️', title: 'Nutrient boost',
-                text: 'A good meal fuels the cell. Find any machinery card (Pol II + GTFs or Coactivator) and add it to your hand. Then shuffle.',
-                fx: { type: 'tutor', kind: 'basal' } },
-  draw2:      { n: 1, tone: 'boost', icon: '🏃', title: 'Exercise',
-                text: 'Exercise ramps up gene activity. Draw 2 regulator cards.',
-                fx: { type: 'draw', n: 2 } },
-  methyl:     { n: 2, tone: 'attack', icon: '🧪', title: 'DNA methylation',
-                text: 'Methyl groups tag your opponent\'s DNA. A random attached card falls off their gene and returns to their hand. (Nothing attached? A random hand card goes back to the deck and they draw a new one.)',
-                fx: { type: 'discardOpp' } },
-  hdac:       { n: 2, tone: 'attack', icon: '🔒', title: 'HDAC enzyme',
-                text: 'HDAC removes acetyl groups. Your opponent\'s chromatin snaps shut into heterochromatin. Attached cards stay, but they must spend a turn adding a new acetyl before their gene can turn ON.',
-                fx: { type: 'close' } },
-  virus:      { n: 1, tone: 'attack', icon: '🦠', title: 'Viral infection',
-                text: 'A virus hijacks your opponent\'s machinery. Take a random card from their hand.',
-                fx: { type: 'steal' } },
-  stress:     { n: 1, tone: 'attack', icon: '🔥', title: 'Heat stress',
-                text: 'Stress scrambles two cells\' regulators. Swap a random card from your hand with a random card from your opponent\'s hand.',
-                fx: { type: 'swap' } },
-  radiation:  { n: 1, tone: 'hazard', icon: '☢️', title: 'UV radiation',
-                text: 'UV damages a regulatory site. Return a random card from your hand to the Regulator Deck. Shuffle, then draw 1.',
-                fx: { type: 'dump', n: 1, redraw: 1 } },
-  toxin:      { n: 1, tone: 'hazard', icon: '☠️', title: 'Toxin exposure',
-                text: 'A toxin wrecks two regulators. Return 2 random cards from your hand to the Regulator Deck and shuffle. No replacement.',
-                fx: { type: 'dump', n: 2, redraw: 0 } },
-  oops:       { n: 1, tone: 'hazard', icon: '😵', title: 'Stress hormone',
-                text: 'Stress signals flood in and add noise. Your opponent draws 1 extra regulator card.',
-                fx: { type: 'gift' } },
-  tblock:     { n: 2, tone: 'attack', icon: '⛔', title: 'Translation block',
-                text: 'Stress activates a kinase that phosphorylates eIF-2, shutting down translation initiation. Your opponent\'s ribosomes make no protein on their next turn.',
-                fx: { type: 'tblock' } },
-  tboost:     { n: 1, tone: 'boost', icon: '🧫', title: 'Initiation complex',
-                text: 'Initiation factors help ribosomes load onto your mRNA fast. Make 1 extra protein right now (you need at least 1 mRNA).',
-                fx: { type: 'tboost' } },
-  proteasome: { n: 2, tone: 'attack', icon: '🗑️', title: 'Ubiquitin and proteasome',
-                text: 'Ubiquitin tags your opponent\'s protein for destruction and the proteasome breaks it down. They lose 1 protein.',
-                fx: { type: 'proteasome' } },
-  starve:     { n: 1, tone: 'hazard', icon: '🥀', title: 'Starvation',
-                text: 'With no fuel, your own chromatin tightens into heterochromatin. You must spend a turn adding a new acetyl.',
-                fx: { type: 'closeSelf' } },
-  hazardOff:  { n: 1, tone: 'boost', icon: '🧩', title: 'Repressor made',
-                text: 'Your cell makes a repressor protein and a silencer site. Draw a Repressor and a Silencer from the Regulator Deck, then bind the pair to your opponent\'s gene.',
-                fx: { type: 'drawOff' } }
-};
-
 /* ------------------------------ HELPERS ----------------------------- */
 const $ = sel => document.querySelector(sel);
 const rnd = n => Math.floor(Math.random() * n);
@@ -147,7 +88,7 @@ let hands = { you: [], bot: [] };           // each side's type cards
 let baseCards = { you: null, bot: null };   // each side's secret list of 4 required regulators
 let cells = { you: null, bot: null };       // each side's cell card (id from CELLS)
 let epoch = 0;                              // bumps on every new round/game so stale timers do nothing
-const ui = { reg: null, tutor: null, showRules: false, showGuide: false, intel: [], confirmConcede: false };
+const ui = { reg: null, showRules: false, showGuide: false, intel: [], confirmConcede: false };
 
 function log(msg) { G.log.push(msg); if (G.log.length > 60) G.log.shift(); }
 function say(text, cls = 'wait') { G.msg = text; G.cls = cls; }
@@ -161,7 +102,7 @@ const isOpen = id => !!G.chrom && G.chrom[id] === 'open';
 const geneOn = id => !!baseCards[id] && isOpen(id) && baseCards[id].every(t => G.bound[id].includes(t)) && !blockers(id).length;
 const hasWon = id => !!G.mrna && G.prot[id] >= CONFIG.PROTEIN_TO_WIN;
 const needsFix = id => !isOpen(id) || blockers(id).length > 0;
-const canAsk = () => !!G && G.status === 'play' && G.turn === YOU && !G.pending && !G.resolving;
+const canAsk = () => !!G && G.status === 'play' && G.turn === YOU && !G.resolving;
 
 /* --------------------------- ROUND LIFECYCLE ------------------------ */
 function newGame() {
@@ -176,28 +117,22 @@ function startRound(first) {
   G.round++;
   G.status = 'setup';
   G.deck = shuffle(TYPES.flatMap(t => Array(CONFIG.COPIES_PER_REG).fill(t)));
-  G.events = shuffle(Object.entries(EVENTS).flatMap(([id, e]) => Array(e.n || 1).fill(id)));
-  G.eventsUsed = [];
   G.cells = shuffle(CELL_IDS.slice());
   G.chrom = { you: 'closed', bot: 'closed' };
   G.mrna = { you: 0, bot: 0 };           // transcripts made; protein is made at MRNA_TO_WIN
   G.prot = { you: 0, bot: 0 };           // proteins made by translation
-  G.blockT = { you: false, bot: false }; // translation blocked on next turn
   G.bound = { you: [], bot: [] };       // regulators attached to each gene (safe from asks and steals)
   G.repressed = { you: [], bot: [] };   // silencers/repressors bound to each gene
   G.tokens = {};
-  G.streak = { you: 0, bot: 0 };
   G.first = first;
   G.turn = null;
-  G.pending = null;
   G.result = null;
-  G.lastEvent = null;
   G.resolving = false;
   G.botDenied = null;
   hands = { you: [], bot: [] };
   baseCards = { you: null, bot: null };
   cells = { you: null, bot: null };
-  ui.reg = null; ui.tutor = null; ui.intel = []; ui.confirmConcede = false;
+  ui.reg = null; ui.intel = []; ui.confirmConcede = false;
   log(`Round ${G.round} begins.`);
   say('The DNA is packed tight (heterochromatin). Add an acetyl to loosen the histones and open the chromatin.', 'go');
   render();
@@ -231,7 +166,7 @@ function placeToken() {
 function endRound(winner, conceded = false) {
   const loser = other(winner);
   G.lives[loser] = Math.max(0, G.lives[loser] - 1);
-  G.pending = null; G.turn = null; G.resolving = false;
+  G.turn = null; G.resolving = false;
   G.status = G.lives[loser] <= 0 ? 'gameOver' : 'roundOver';
   G.result = { winner, loser, conceded, base: conceded ? null : sortTypes(baseCards[winner]), cell: cells[winner] };
   log(S(winner, `Your protein is made! ${botName()} loses a life.`, `${botName()} makes its protein! You lose a life.`));
@@ -290,13 +225,8 @@ function produce(who) {
     log(S(who, 'Your gene is OFF. No new mRNA, and one transcript degrades.', `${nm}'s gene is OFF and one transcript degrades.`));
   }
   if (G.mrna[who] > 0) {
-    if (G.blockT[who]) {
-      G.blockT[who] = false;
-      log(S(who, 'Translation is blocked this turn. No protein made.', `${nm}'s translation is blocked this turn.`));
-    } else {
-      G.prot[who]++;
-      log(S(who, `Translation: ribosomes make protein (${G.prot.you}/${CONFIG.PROTEIN_TO_WIN}).`, `${nm}'s ribosomes make protein (${G.prot.bot}/${CONFIG.PROTEIN_TO_WIN}).`));
-    }
+    G.prot[who]++;
+    log(S(who, `Translation: ribosomes make protein (${G.prot.you}/${CONFIG.PROTEIN_TO_WIN}).`, `${nm}'s ribosomes make protein (${G.prot.bot}/${CONFIG.PROTEIN_TO_WIN}).`));
   } else if (G.prot[who] > 0) {
     G.prot[who]--;
     log(S(who, 'No mRNA left, so a protein is degraded.', `${nm} has no mRNA left, so a protein is degraded.`));
@@ -320,7 +250,6 @@ function fixProblem(who) {
 }
 
 function endTurn(who, wasHit) {
-  G.pending = null;
   G.turn = (wasHit && CONFIG.GO_AGAIN_ON_HIT) ? who : other(who);
   beginTurn();
 }
@@ -333,14 +262,6 @@ function drawCards(id, n) {
     hands[id].push(c); got.push(c);
   }
   return got;
-}
-
-function drawEvent() {
-  if (!G.events.length) G.events = shuffle(G.eventsUsed.splice(0));
-  const id = G.events.shift() || Object.keys(EVENTS)[rnd(Object.keys(EVENTS).length)];
-  G.eventsUsed.push(id);
-  G.lastEvent = id;
-  return id;
 }
 
 // You pressed "Ask".
@@ -376,27 +297,15 @@ function doAsk(asker, card) {
 function afterAsk(asker, card, hit) {
   if (hit) {
     hands[asker].push(card);
-    G.streak[asker] = 0;
     log(S(asker, `You receive a ${typeLabel(card)}.`, `${botName()} receives a ${typeLabel(card)}.`));
     if (settleWin(asker)) return;
     return endTurn(asker, true);
   }
-  G.streak[asker]++;
   const got = drawCards(asker, 1);
-  const misses = `${G.streak[asker]}/${CONFIG.MISSES_FOR_EVENT} misses`;
   log(got.length
-    ? S(asker, `You draw from the Regulator Deck (${misses}).`, `${botName()} draws from the Regulator Deck (${misses}).`)
-    : `The Regulator Deck is empty, so nothing is drawn (${misses}).`);
+    ? S(asker, 'You draw from the Regulator Deck.', `${botName()} draws from the Regulator Deck.`)
+    : 'The Regulator Deck is empty, so nothing is drawn.');
   if (settleWin(asker)) return;
-  if (G.streak[asker] >= CONFIG.MISSES_FOR_EVENT) {
-    G.streak[asker] = 0;
-    const ev = drawEvent();
-    G.pending = { event: ev, from: asker };
-    log(`${CONFIG.MISSES_FOR_EVENT} misses in a row! ${S(asker, 'You draw', botName() + ' draws')} an Event card: ${EVENTS[ev].title}.`);
-    say(S(asker, 'Event card! Read it, then resolve it.', `${botName()} drew an Event card.`), asker === YOU ? 'go' : 'wait');
-    render();
-    return;       // waits for a click on "Resolve event" / "Continue"
-  }
   endTurn(asker, false);
 }
 
@@ -458,147 +367,6 @@ function botTurn() {
   doAsk(BOT, botChooseCard());
 }
 
-function botPickTutor(options) {
-  const missing = baseCards.bot.filter(t => !hands.bot.includes(t) && !G.bound.bot.includes(t));
-  const wanted = options.filter(t => missing.includes(t));
-  const pool = wanted.length ? wanted : options;
-  return pool[rnd(pool.length)];
-}
-
-/* ------------------------------ EVENT CARDS ------------------------- */
-// Called when you click "Resolve event" (your card) or "Continue" (the bot's card).
-function resolveEvent() {
-  if (!G || !G.pending) return;
-  runEvent(G.pending.from);
-}
-
-function finishEvent(who) {
-  G.pending = null;
-  ui.tutor = null;
-  if (settleWin(who)) return;
-  endTurn(who, false);
-}
-
-function runEvent(who) {
-  const ev = EVENTS[G.pending.event], fx = ev.fx, foe = other(who);
-  const nm = S(who, 'You', botName());
-  const foeName = S(foe, 'you', botName());
-
-  switch (fx.type) {
-    case 'tutor': {
-      if (fx.fixed) return takeFromDeck(who, fx.fixed, true);
-      if (fx.mine) return takeFromDeck(who, CELLS[cells[who]].need[0], true);
-      const options = sortTypes([...new Set(G.deck)].filter(t => {
-        const r = REGS[t];
-        return (!fx.kind || r.kind === fx.kind || (fx.kind === 'dna' && t === 'silencer')) &&
-               (!fx.mine || (r.kind === 'act' && r.cell === cells[who]));
-      }));
-      if (!options.length) return takeFromDeck(who, null, false);
-      if (who === BOT) return takeFromDeck(BOT, botPickTutor(options), false);
-      ui.tutor = { options };
-      return render();
-    }
-    case 'draw': {
-      const got = drawCards(who, fx.n);
-      log(`${nm} ${S(who, 'draw', 'draws')} ${got.length} card${got.length === 1 ? '' : 's'}.`);
-      break;
-    }
-    case 'dump': {
-      const k = Math.min(fx.n, hands[who].length);
-      for (let i = 0; i < k; i++) G.deck.push(hands[who].splice(rnd(hands[who].length), 1)[0]);
-      shuffle(G.deck);
-      const d = drawCards(who, fx.redraw || 0);
-      log(`${nm} ${S(who, 'return', 'returns')} ${k} random card${k === 1 ? '' : 's'} to the Regulator Deck, ${S(who, 'shuffle', 'shuffles')}${fx.redraw ? ` and ${S(who, 'draw', 'draws')} ${d.length}` : ''}.`);
-      break;
-    }
-    case 'discardOpp': {
-      if (G.bound[foe].length) {
-        const t = G.bound[foe].splice(rnd(G.bound[foe].length), 1)[0];
-        hands[foe].push(t);
-        log(foe === YOU ? `${botName()} methylates your DNA. Your ${typeLabel(t)} falls off the gene and returns to your hand.`
-                        : `You methylate ${botName()}'s DNA. A face-down card falls off its gene and returns to its hand.`);
-      } else if (hands[foe].length) {
-        G.deck.push(hands[foe].splice(rnd(hands[foe].length), 1)[0]);
-        shuffle(G.deck);
-        drawCards(foe, 1);
-        log(`${nm} ${S(who, 'methylate', 'methylates')} ${S(foe, 'your', botName() + '\'s')} DNA. A card goes back to the deck and ${S(foe, 'you draw', 'they draw')} a replacement.`);
-      }
-      break;
-    }
-    case 'steal': {
-      if (hands[foe].length) hands[who].push(hands[foe].splice(rnd(hands[foe].length), 1)[0]);
-      log(`${nm} ${S(who, 'take', 'takes')} a random card from ${foeName === 'you' ? 'your' : botName() + '\'s'} hand.`);
-      break;
-    }
-    case 'swap': {
-      if (hands[who].length && hands[foe].length) {
-        const mine = hands[who].splice(rnd(hands[who].length), 1)[0];
-        const theirs = hands[foe].splice(rnd(hands[foe].length), 1)[0];
-        hands[who].push(theirs); hands[foe].push(mine);
-      }
-      log(`${nm} and ${foeName} swap a random card.`);
-      break;
-    }
-    case 'close': {
-      if (G.chrom[foe] === 'open') G.chrom[foe] = 'closed';
-      log(`${nm} ${S(who, 'unleash', 'unleashes')} HDAC. ${S(foe, 'Your', botName() + '\'s')} chromatin closes into heterochromatin.`);
-      break;
-    }
-    case 'tblock': {
-      G.blockT[foe] = true;
-      log(`${nm} ${S(who, 'shut', 'shuts')} down translation initiation. ${S(foe, 'Your', botName() + '\'s')} ribosomes stall next turn.`);
-      break;
-    }
-    case 'tboost': {
-      if (G.mrna[who] > 0) { G.prot[who]++; log(`${nm} ${S(who, 'load', 'loads')} ribosomes fast and ${S(who, 'make', 'makes')} an extra protein.`); }
-      else log(`${nm} ${S(who, 'have', 'has')} no mRNA to translate, so nothing happens.`);
-      break;
-    }
-    case 'proteasome': {
-      G.prot[foe] = Math.max(0, G.prot[foe] - 1);
-      log(`The proteasome destroys one of ${S(foe, 'your', botName() + '\'s')} proteins.`);
-      break;
-    }
-    case 'closeSelf': {
-      G.chrom[who] = 'closed';
-      log(`${S(who, 'Your', botName() + '\'s')} chromatin tightens into heterochromatin.`);
-      break;
-    }
-    case 'drawOff': {
-      for (const k of ['repressor', 'silencer']) { const i = G.deck.indexOf(k); if (i >= 0) hands[who].push(G.deck.splice(i, 1)[0]); }
-      shuffle(G.deck);
-      log(`${nm} ${S(who, 'draw', 'draws')} a repressor and a silencer site.`);
-      break;
-    }
-    case 'gift': {
-      drawCards(foe, 1);
-      log(`${S(foe, 'You', botName())} ${S(foe, 'draw', 'draws')} an extra card.`);
-      break;
-    }
-  }
-  finishEvent(who);
-}
-
-function takeFromDeck(who, card, publicCard) {
-  const nm = S(who, 'You', botName());
-  let got = null;
-  if (card) {
-    const i = G.deck.indexOf(card);
-    if (i >= 0) got = G.deck.splice(i, 1)[0];
-  }
-  if (got) {
-    hands[who].push(got);
-    log(publicCard
-      ? `${nm} ${S(who, 'search', 'searches')} the Regulator Deck, ${S(who, 'take', 'takes')} the ${typeLabel(got)}, and ${S(who, 'shuffle', 'shuffles')}.`
-      : `${nm} ${S(who, 'search', 'searches')} the Regulator Deck, ${S(who, 'take', 'takes')} a card, and ${S(who, 'shuffle', 'shuffles')}.`);
-  } else {
-    const d = drawCards(who, 1);
-    log(`${nm} ${S(who, 'find', 'finds')} nothing to take and ${d.length ? S(who, 'draw 1 card instead', 'draws 1 card instead') : S(who, 'draw nothing (deck is empty)', 'draws nothing (deck is empty)')}.`);
-  }
-  shuffle(G.deck);
-  finishEvent(who);
-}
-
 /* ------------------------------ RENDERING --------------------------- */
 function cardHTML(t, cls = '') {
   const r = REGS[t];
@@ -611,15 +379,6 @@ function cellCardHTML(id, cls = '') {
   return `<div class="card cell ${cls}" style="--c:${c.c}" role="img" aria-label="${esc(c.name)}">
     <svg class="cellsvg" viewBox="0 0 100 100" aria-hidden="true">${CELL_SVG[id]}<circle class="nuc" cx="50" cy="50" r="11"/></svg>
     <b>${esc(c.name)}</b><span>${esc(c.gene)}</span></div>`;
-}
-
-function eventCardHTML(id) {
-  const e = EVENTS[id];
-  const tag = { boost: 'Helps you', attack: 'Hits your opponent', hazard: 'Hurts you' }[e.tone];
-  const lvl = { close: 'Transcription: chromatin', closeSelf: 'Transcription: chromatin', discardOpp: 'Transcription: chromatin', tblock: 'Translation', tboost: 'Translation', proteasome: 'Post-translation' }[e.fx.type] || 'Transcription: factors';
-  return `<div class="card event ${e.tone}">
-    <div class="etag">${tag} · ${lvl}</div><div class="eicon">${e.icon}</div>
-    <h3>${esc(e.title)}</h3><p>${esc(e.text)}</p></div>`;
 }
 
 function heartsHTML(id) {
@@ -639,8 +398,6 @@ function panelHTML(id) {
   const active = G.status === 'play' && G.turn === id;
   const count = hands[id].length;
   const backs = mine ? '' : Array.from({ length: Math.min(count, 12) }, () => '<i></i>').join('');
-  const pips = Array.from({ length: CONFIG.MISSES_FOR_EVENT }, (_, i) =>
-    `<span class="pip ${i < (G.streak[id] || 0) ? 'on' : ''}"></span>`).join('');
   return `<div class="panel ${mine ? 'me' : 'them'} ${active ? 'active' : ''}">
     <div class="who"><span class="dot"></span><b>${mine ? 'You' : esc(botName())}</b>${active ? `<em>${mine ? 'your' : 'their'} turn</em>` : ''}</div>
     <div class="hearts">${heartsHTML(id)}</div>
@@ -650,7 +407,6 @@ function panelHTML(id) {
     <div class="meta" title="Proteins made. ${CONFIG.PROTEIN_TO_WIN} wins the round."><span class="pips">${Array.from({ length: CONFIG.PROTEIN_TO_WIN }, (_, i) => `<span class="pip prot ${i < G.prot[id] ? 'on' : ''}"></span>`).join('')}</span><span>protein</span></div>
     <div class="meta"><span class="backs bound" title="Attached to the gene">${Array.from({ length: G.bound[id].length }, () => '<i></i>').join('')}</span><span>${G.bound[id].length} attached${mine ? '' : ' (face down)'}</span></div>
     <div class="meta">${mine ? '' : `<span class="backs" title="${count} cards in hand">${backs}</span>`}<span>${count} in hand</span></div>
-    <div class="meta" title="Consecutive misses. Reach ${CONFIG.MISSES_FOR_EVENT} and you draw an Event card."><span class="pips">${pips}</span><span>misses in a row</span></div>
   </div>`;
 }
 
@@ -667,10 +423,6 @@ function pilesHTML() {
     <div class="pile reg">
       <div class="stack"><div class="back"><span>Regulators</span></div></div>
       <div class="plabel">Regulator Deck <small>${G.deck.length} left</small></div>
-    </div>
-    <div class="pile event">
-      <div class="stack"><div class="back"><span>Event</span></div></div>
-      <div class="plabel">Event Deck <small>${G.events.length} left</small></div>
     </div>
   </div>`;
 }
@@ -736,19 +488,13 @@ function handHTML() {
     return `<div class="hc dim" title="Your gene has no site for this card">${cardHTML(t)}<span>${dup ? 'Spare' : 'Not needed'}</span></div>`;
   }).join('');
   const intel = ui.intel.length ? `<ul class="intel">${ui.intel.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : '';
-  return `<div class="handwrap"><div class="hhead"><h3>Your hand</h3><span>${hands.you.length} cards · attach the outlined ones to your gene. Only cards in your hand can be asked for or stolen.</span></div>
+  return `<div class="handwrap"><div class="hhead"><h3>Your hand</h3><span>${hands.you.length} cards · attach the outlined ones to your gene. Only cards in your hand can be asked for.</span></div>
     <div class="hand">${cards || '<p class="muted">No regulators in hand. Add your acetyl first.</p>'}</div>${intel}</div>`;
 }
 
 function logHTML() {
   const lines = G.log.slice(-14).reverse().map(l => `<li>${esc(l)}</li>`).join('');
   return `<aside class="logbox"><h3>Table talk</h3><ul>${lines}</ul></aside>`;
-}
-
-function lastEventHTML() {
-  if (!G.lastEvent) return '';
-  const e = EVENTS[G.lastEvent];
-  return `<div class="lastevent ${e.tone}" title="${esc(e.text)}"><span>${e.icon}</span> Last event: <b>${esc(e.title)}</b></div>`;
 }
 
 function overlay(inner, cls = '') { return `<div class="overlay"><div class="modal ${cls}" role="dialog" aria-modal="true">${inner}</div></div>`; }
@@ -759,26 +505,24 @@ function rulesHTML() {
       <li><b>The idea.</b> Every cell holds the same DNA, but each cell type turns on different genes. A gene is OFF until the right regulators are all in place. Your job is to switch yours ON.</li>
       <li><b>Lives.</b> You and ${esc(botName())} each have ${CONFIG.STARTING_LIVES}. Lose a round, lose a life. At 0 you're out.</li>
       <li><b>Start: open the chromatin.</b> DNA starts wrapped tightly around histones (heterochromatin), and no gene can be read. Add an <b>acetyl (Ac)</b> to loosen the histones. The DNA becomes euchromatin, and everything else can begin. You are dealt a <b>cell card</b> (liver, muscle, skin...) and ${CONFIG.HAND_SIZE} regulator cards.</li>
-      <li><b>Goal.</b> Your cell's gene needs 5 specific regulators: a cell-specific activator and the enhancer it binds, a coactivator, the promoter, and the Pol II machinery. <b>Attach</b> all 5 to your gene (free, any time on your turn, chromatin must be open) and the gene turns ON, as long as nothing is repressing it. At the start of each of your turns an ON gene makes mRNA (transcription), mRNA makes protein (translation), and you win with ${CONFIG.PROTEIN_TO_WIN} proteins. An OFF gene makes nothing and your mRNA and protein break down, so you must keep it ON. Events can hit every stage.</li>
-      <li><b>Attached cards are safe.</b> Only cards in your hand can be asked for or stolen. Your attached cards are face up for you and face down for ${esc(botName())}. Cards in your hand that your gene has no site for are just trade bait.</li>
+      <li><b>Goal.</b> Your cell's gene needs 5 specific regulators: a cell-specific activator and the enhancer it binds, a coactivator, the promoter, and the Pol II machinery. <b>Attach</b> all 5 to your gene (free, any time on your turn, chromatin must be open) and the gene turns ON, as long as nothing is repressing it. At the start of each of your turns an ON gene makes mRNA (transcription), mRNA makes protein (translation), and you win with ${CONFIG.PROTEIN_TO_WIN} proteins. An OFF gene makes nothing and your mRNA and protein break down, so you must keep it ON.</li>
+      <li><b>Attached cards are safe.</b> Only cards in your hand can be asked for. Your attached cards are face up for you and face down for ${esc(botName())}. Cards in your hand that your gene has no site for are just trade bait.</li>
       <li><b>Your turn.</b> Ask ${esc(botName())} for one regulator. If they have it, they hand it over. If not, you draw from the Regulator Deck.</li>
       <li><b>Silencers and repressors.</b> A silencer is just a DNA site, and it does nothing alone. A repressor protein does nothing without a site to bind. Hold both and you can <b>bind the pair</b> to your opponent's gene to turn it down. They must spend a turn pulling it off. ${esc(botName())} can do the same to you.</li>
-      <li><b>Events.</b> Miss ${CONFIG.MISSES_FOR_EVENT} times in a row and you draw an Event card: something happening in the body, like hormones, UV, DNA methylation (can knock an attached card off) or the HDAC enzyme that closes chromatin again. Closed chromatin costs you a turn to re-acetylate.</li>
       <li><b>Turns alternate</b>${CONFIG.GO_AGAIN_ON_HIT ? ', but a hit lets you ask again' : ' after every ask'}.</li>
     </ol>
-    <p class="muted">Simplified on purpose: real genes need more than four factors, but the ON/OFF logic is the same. Every ask also hints at your cell type, and ${esc(botName())} sometimes bluffs.</p>
+    <p class="muted">Simplified on purpose: real genes need many more than five factors, but the ON/OFF logic is the same. Every ask also hints at your cell type, and ${esc(botName())} sometimes bluffs.</p>
     <button class="primary" data-act="closerules">Got it</button>`, 'wide');
 }
 
 function guideHTML() {
   return overlay(`<h2>Biology guide</h2>
-    <p class="muted">Organized by the stages in the Amoeba Sisters' Gene Expression and Regulation video. The game covers transcription, translation and post-translation. <b>Gene expression</b> is using a gene's information to make a functional product, usually a protein. <b>Gene regulation</b> controls whether, when and how much. Every cell has the same DNA, and most genes are OFF most of the time.</p>
+    <p class="muted">Organized by the stages in the Amoeba Sisters' Gene Expression and Regulation video. The game covers transcription and translation. <b>Gene expression</b> is using a gene's information to make a functional product, usually a protein. <b>Gene regulation</b> controls whether, when and how much. Every cell has the same DNA, and most genes are OFF most of the time.</p>
     <ol class="rules">
       <li><b>Transcription level: is the gene being read?</b>
-        <i>Chromatin:</i> histone acetyltransferases add acetyl groups to histone tails, so DNA loosens from tight heterochromatin into open euchromatin. HDACs remove acetyls and DNA methylation tags DNA for silencing, so chromatin closes. <i>Game: the Ac token, HDAC, methylation.</i><br>
+        <i>Chromatin:</i> histone acetyltransferases add acetyl groups to histone tails, so DNA loosens from tight heterochromatin into open euchromatin. HDACs remove acetyls and DNA methylation tags DNA for silencing, so chromatin closes. <i>Game: the acetyl (Ac) that opens your chromatin to start the round.</i><br>
         <i>Transcription factors:</i> the promoter is where general transcription factors and RNA polymerase II assemble. An enhancer is only DNA, often far from the gene. It works when activator proteins bind it, so an enhancer and its activator are a pair, and neither does much alone. Activators differ by cell type, so different cells turn on different genes. Coactivators do not bind DNA themselves. They attach to activators and help the gene turn on, for example by recruiting HATs and linking to the machinery. Mediator is a large coactivator complex that bridges the activators at the enhancer to Pol II at the promoter as DNA loops, which is how a faraway enhancer reaches the gene. A silencer is a DNA site that a repressor protein binds to lower transcription. A silencer alone does nothing, and a repressor can act in several ways, so it is often a dimmer, not a switch. <i>Game: regulator cards, attaching, silencer and repressor pair, and the mRNA meter (transcription makes mRNA, and an OFF gene lets its mRNA break down).</i></li>
       <li><b>Translation level: do ribosomes make protein?</b> Cells can control translation initiation. For example, under stress, initiation factors such as eIF-2 can be modified so most translation shuts down. <i>Game: translation block, initiation complex.</i></li>
-      <li><b>Post-translation: is the protein active and stable?</b> Proteins are folded and modified (for example by chaperones or phosphorylation) to work. Ubiquitin tags proteins for the proteasome to break down. <i>Game: ubiquitin and proteasome.</i></li>
     </ol>
     <p class="muted">Eukaryotes have many chances to regulate expression. Prokaryotes mostly regulate transcription, often with operons. The game does not include operons.</p>
     <h3>Where the game simplifies</h3>
@@ -786,22 +530,10 @@ function guideHTML() {
       <li>Promoters and enhancers are DNA sequences that are always in the gene. The cards stand for the right proteins being bound there.</li>
       <li>Real genes use dozens of factors. Here every gene needs the same 4 cards plus its own activator, which is the cell-specific part. Mediator is folded into the Coactivator card, and Pol II and the general TFs share a card.</li>
       <li>One acetyl does not open a whole genome. Histone marks are many, local and gradual.</li>
-      <li>HDAC, methylation, repressors and the proteasome are a cell's own regulators, not attacks from a rival cell. Cells do not compete over factors.</li>
-      <li>Real regulation is continuous and simultaneous, not turn by turn, and expression does not stop at 3 proteins.</li>
+      <li>Repressors are a cell's own regulators, not attacks from a rival cell, and cells do not compete over factors. The game also never closes chromatin again, but real cells do it with HDACs and DNA methylation.</li>
+      <li>Real regulation is continuous and simultaneous, not turn by turn, and expression does not stop at 3 proteins. The game also skips regulation after translation, such as protein folding and breakdown.</li>
     </ol>
     <button class="primary" data-act="closeguide">Got it</button>`, 'wide');
-}
-
-function tutorHTML() {
-  return overlay(`<h2>Search the Regulator Deck</h2><p>Pick the card you want. The deck is shuffled afterward.</p>
-    <div class="choices">${ui.tutor.options.map(t => `<button class="choice" data-act="tutorpick" data-t="${t}">${cardHTML(t)}</button>`).join('')}</div>`, 'wide');
-}
-
-function eventModalHTML() {
-  const p = G.pending, mineEv = p.from === YOU;
-  return overlay(`<h2>${mineEv ? 'You drew an Event card' : esc(botName()) + ' drew an Event card'}</h2>
-    ${eventCardHTML(p.event)}
-    <button class="primary" data-act="resolve">${mineEv ? 'Resolve event' : 'Continue'}</button>`);
 }
 
 function resultHTML() {
@@ -819,8 +551,6 @@ function modalHTML() {
   if (ui.showGuide) return guideHTML();
   if (ui.showRules) return rulesHTML();
   if (G.status === 'roundOver' || G.status === 'gameOver') return resultHTML();
-  if (ui.tutor) return tutorHTML();
-  if (G.pending) return eventModalHTML();
   return '';
 }
 
@@ -833,7 +563,7 @@ function gameHTML() {
       <div class="topbtns"><button class="ghost" data-act="restart">New game</button><button class="ghost" data-act="guide">Biology guide</button><button class="ghost" data-act="rules">Rules</button></div>
     </header>
     <section class="duel">${panelHTML(BOT)}${panelHTML(YOU)}</section>
-    <div class="banner ${msg.c}" role="status">${esc(msg.t)}${lastEventHTML()}</div>
+    <div class="banner ${msg.c}" role="status">${esc(msg.t)}</div>
     <section class="board">${pilesHTML()}${logHTML()}</section>
     <section class="mine">${baseHTML()}${askHTML()}${handHTML()}</section>
   </div>${modalHTML()}`;
@@ -854,7 +584,7 @@ function toast(msg, ms = 3800) {
   setTimeout(() => el.remove(), ms);
 }
 
-/* ------------------------------- EVENTS ----------------------------- */
+/* ------------------------------- CLICKS ----------------------------- */
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (!b || b.disabled) return;
@@ -870,8 +600,6 @@ document.addEventListener('click', e => {
       break;
     case 'ask': submitAsk(); break;
     case 'token': placeToken(); break;
-    case 'resolve': resolveEvent(); break;
-    case 'tutorpick': takeFromDeck(YOU, d.t, false); break;
     case 'askconcede': ui.confirmConcede = true; render(); break;
     case 'cancelconcede': ui.confirmConcede = false; render(); break;
     case 'concede': ui.confirmConcede = false; concede(); break;
