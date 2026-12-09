@@ -282,3 +282,6 @@ button:disabled { cursor: not-allowed; }
 .panel.them .pip.mrna { border-color: var(--them); }
 .panel.them .pip.mrna.on { background: var(--them); border-color: var(--them); }
 .modal h3 { margin-top: 4px; }
+
+.pip.prot { border-color: var(--good); }
+.pip.prot.on { background: var(--good); border-color: var(--good); }
