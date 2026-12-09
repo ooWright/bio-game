@@ -9,6 +9,7 @@ const CONFIG = {
   STARTING_LIVES: 3,
   HAND_SIZE: 5,            // regulator cards drawn once your chromatin is open
   COPIES_PER_REG: 3,       // copies of each regulator card in the Regulator Deck
+  PROTEIN_TO_WIN: 3,       // functional protein copies needed to win the round
   MRNA_TO_WIN: 3,          // mRNA copies needed (the gene must stay ON across turns) to make protein
   MISSES_FOR_EVENT: 3,     // "no"s in a row before the asker draws an Event card
   GO_AGAIN_ON_HIT: false,  // true = a "yes" lets the asker ask again
@@ -20,40 +21,39 @@ const CONFIG = {
 /* ------------------------------- DATA ------------------------------- */
 const YOU = 'you', BOT = 'bot';
 
-// Regulator cards = the things a gene needs (or the OFF switches that block it).
+// Regulator cards = the things a gene needs, plus a Silencer (DNA site) + Repressor (protein) pair that can turn a gene down.
 // kind: dna (DNA sequence) | basal (core machinery) | act (cell-specific activator) | off (OFF switch)
 const REGS = {
   promoter:  { name: 'Promoter', kind: 'dna', icon: '🏁', c: '#3b82f6', role: 'DNA landing pad at the start of the gene' },
   enhancer:  { name: 'Enhancer', kind: 'dna', icon: '📣', c: '#3b82f6', role: 'DNA stretch that boosts transcription when activators bind it' },
-  gtf:       { name: 'General TFs', kind: 'basal', icon: '🧰', c: '#8b8df0', role: 'Basic transcription factors that position the polymerase' },
-  pol:       { name: 'RNA Pol II', kind: 'basal', icon: '⚙️', c: '#8b8df0', role: 'The enzyme that reads the gene and builds mRNA' },
-  coact:     { name: 'Coactivator', kind: 'basal', icon: '🤝', c: '#8b8df0', role: 'Bridge that links activators to the machinery' },
+  basal:     { name: 'Pol II + GTFs', kind: 'basal', icon: '⚙️', c: '#8b8df0', role: 'General transcription factors position RNA polymerase II on the promoter, and Pol II reads the gene' },
+  coact:     { name: 'Coactivator (Mediator)', kind: 'basal', icon: '🤝', c: '#8b8df0', role: 'Bridge between activators at the enhancer and Pol II at the promoter. Also recruits enzymes like HATs' },
   actLiver:  { name: 'Liver activator', kind: 'act', icon: '🔑', c: '#c9803a', cell: 'liver', role: 'Activator protein found in liver cells' },
   actMuscle: { name: 'Muscle activator', kind: 'act', icon: '🔑', c: '#e5484d', cell: 'muscle', role: 'Activator protein found in muscle cells' },
   actSkin:   { name: 'Skin activator', kind: 'act', icon: '🔑', c: '#f0a98a', cell: 'skin', role: 'Activator protein found in skin cells' },
   actBeta:   { name: 'Pancreas activator', kind: 'act', icon: '🔑', c: '#f2c01e', cell: 'beta', role: 'Activator protein found in pancreas beta cells' },
   actBlood:  { name: 'Blood activator', kind: 'act', icon: '🔑', c: '#d6336c', cell: 'blood', role: 'Activator protein found in red blood cell precursors' },
   actNeuron: { name: 'Neuron activator', kind: 'act', icon: '🔑', c: '#2fa968', cell: 'neuron', role: 'Activator protein found in nerve cells' },
-  silencer:  { name: 'Silencer', kind: 'off', icon: '🔇', c: '#ff5fa2', role: 'DNA stretch that repressors bind to turn the gene OFF' },
-  repressor: { name: 'Repressor', kind: 'off', icon: '🛑', c: '#ff5fa2', role: 'Protein that blocks activators and shuts the gene OFF' }
+  silencer:  { name: 'Silencer', kind: 'dna', icon: '🔇', c: '#ff5fa2', role: 'A DNA site. Alone it does nothing. It only turns the gene down when a repressor is bound to it' },
+  repressor: { name: 'Repressor', kind: 'off', icon: '🛑', c: '#ff5fa2', role: 'Protein that binds a silencer and lowers transcription. It needs the silencer site to work' }
 };
 const TYPES = Object.keys(REGS);                       // every regulator card id
-const isOff = t => REGS[t].kind === 'off';
-const KIND_TAG = { dna: 'DNA element', basal: 'Machinery', act: 'Activator', off: 'OFF switch' };
+const isOff = t => t === 'repressor';
+const KIND_TAG = { dna: 'DNA element', basal: 'Machinery', act: 'Activator', off: 'Repressor protein' };
 
 // Cell cards: the cell you are, the gene it needs to switch ON, and its 4 required regulators.
 const CELLS = {
-  liver:  { name: 'Liver cell', gene: 'Albumin gene', c: '#c9803a', need: ['actLiver', 'enhancer', 'promoter', 'pol'],
+  liver:  { name: 'Liver cell', gene: 'Albumin gene', c: '#c9803a', need: ['actLiver', 'enhancer', 'coact', 'promoter', 'basal'],
             why: 'Liver cells make albumin, a blood protein.' },
-  muscle: { name: 'Muscle cell', gene: 'Myosin gene', c: '#e5484d', need: ['actMuscle', 'enhancer', 'coact', 'gtf'],
+  muscle: { name: 'Muscle cell', gene: 'Myosin gene', c: '#e5484d', need: ['actMuscle', 'enhancer', 'coact', 'promoter', 'basal'],
             why: 'Muscle cells make myosin, the protein that contracts.' },
-  skin:   { name: 'Skin cell', gene: 'Keratin gene', c: '#f0a98a', need: ['actSkin', 'promoter', 'gtf', 'coact'],
+  skin:   { name: 'Skin cell', gene: 'Keratin gene', c: '#f0a98a', need: ['actSkin', 'enhancer', 'coact', 'promoter', 'basal'],
             why: 'Skin cells make keratin, the tough protein in skin.' },
-  beta:   { name: 'Pancreas cell', gene: 'Insulin gene', c: '#f2c01e', need: ['actBeta', 'enhancer', 'promoter', 'gtf'],
+  beta:   { name: 'Pancreas cell', gene: 'Insulin gene', c: '#f2c01e', need: ['actBeta', 'enhancer', 'coact', 'promoter', 'basal'],
             why: 'Pancreas beta cells make insulin to control blood sugar.' },
-  blood:  { name: 'Red blood cell', gene: 'Globin gene', c: '#d6336c', need: ['actBlood', 'pol', 'coact', 'enhancer'],
+  blood:  { name: 'Red blood cell', gene: 'Globin gene', c: '#d6336c', need: ['actBlood', 'enhancer', 'coact', 'promoter', 'basal'],
             why: 'Developing red blood cells make globin to carry oxygen.' },
-  neuron: { name: 'Nerve cell', gene: 'Neurofilament gene', c: '#2fa968', need: ['actNeuron', 'promoter', 'pol', 'coact'],
+  neuron: { name: 'Nerve cell', gene: 'Neurofilament gene', c: '#2fa968', need: ['actNeuron', 'enhancer', 'coact', 'promoter', 'basal'],
             why: 'Nerve cells make neurofilaments that give them structure.' }
 };
 const CELL_IDS = Object.keys(CELLS);
@@ -82,7 +82,7 @@ const EVENTS = {
                 text: 'Find any DNA element (Promoter, Enhancer or Silencer) in the Regulator Deck and add it to your hand. Then shuffle.',
                 fx: { type: 'tutor', kind: 'dna' } },
   tutorBasal: { n: 1, tone: 'boost', icon: '🍽️', title: 'Nutrient boost',
-                text: 'A good meal fuels the cell. Find any machinery card (General TFs, RNA Pol II or Coactivator) and add it to your hand. Then shuffle.',
+                text: 'A good meal fuels the cell. Find any machinery card (Pol II + GTFs or Coactivator) and add it to your hand. Then shuffle.',
                 fx: { type: 'tutor', kind: 'basal' } },
   draw2:      { n: 1, tone: 'boost', icon: '🏃', title: 'Exercise',
                 text: 'Exercise ramps up gene activity. Draw 2 regulator cards.',
@@ -99,9 +99,6 @@ const EVENTS = {
   stress:     { n: 1, tone: 'attack', icon: '🔥', title: 'Heat stress',
                 text: 'Stress scrambles two cells\' regulators. Swap a random card from your hand with a random card from your opponent\'s hand.',
                 fx: { type: 'swap' } },
-  blot:       { n: 1, tone: 'attack', icon: '👁️', title: 'ChIP assay',
-                text: 'ChIP shows which proteins are bound to DNA. Secretly look at one random attached card on your opponent\'s gene (or in their hand if none are attached).',
-                fx: { type: 'peek' } },
   radiation:  { n: 1, tone: 'hazard', icon: '☢️', title: 'UV radiation',
                 text: 'UV damages a regulatory site. Return a random card from your hand to the Regulator Deck. Shuffle, then draw 1.',
                 fx: { type: 'dump', n: 1, redraw: 1 } },
@@ -111,17 +108,20 @@ const EVENTS = {
   oops:       { n: 1, tone: 'hazard', icon: '😵', title: 'Stress hormone',
                 text: 'Stress signals flood in and add noise. Your opponent draws 1 extra regulator card.',
                 fx: { type: 'gift' } },
-  mirna:      { n: 2, tone: 'attack', icon: '✂️', title: 'microRNA',
-                text: 'A microRNA pairs with your opponent\'s mRNA and the RISC complex cuts it up. They lose 1 mRNA. (Blocked if their mRNA has a cap and tail.)',
-                fx: { type: 'mirna' } },
-  cap:        { n: 1, tone: 'boost', icon: '🛡️', title: '5′ cap and poly-A tail',
-                text: 'Your mRNA is capped and given a poly-A tail, which protects it from degradation. The next microRNA attack on you is blocked.',
-                fx: { type: 'cap' } },
+  tblock:     { n: 2, tone: 'attack', icon: '⛔', title: 'Translation block',
+                text: 'Stress activates a kinase that phosphorylates eIF-2, shutting down translation initiation. Your opponent\'s ribosomes make no protein on their next turn.',
+                fx: { type: 'tblock' } },
+  tboost:     { n: 1, tone: 'boost', icon: '🧫', title: 'Initiation complex',
+                text: 'Initiation factors help ribosomes load onto your mRNA fast. Make 1 extra protein right now (you need at least 1 mRNA).',
+                fx: { type: 'tboost' } },
+  proteasome: { n: 2, tone: 'attack', icon: '🗑️', title: 'Ubiquitin and proteasome',
+                text: 'Ubiquitin tags your opponent\'s protein for destruction and the proteasome breaks it down. They lose 1 protein.',
+                fx: { type: 'proteasome' } },
   starve:     { n: 1, tone: 'hazard', icon: '🥀', title: 'Starvation',
                 text: 'With no fuel, your own chromatin tightens into heterochromatin. You must spend a turn adding a new acetyl.',
                 fx: { type: 'closeSelf' } },
-  hazardOff:  { n: 1, tone: 'boost', icon: '🧫', title: 'Repressor made',
-                text: 'Your cell makes a repressor. Draw a random Silencer or Repressor, then bind it to your opponent\'s gene.',
+  hazardOff:  { n: 1, tone: 'boost', icon: '🧩', title: 'Repressor made',
+                text: 'Your cell makes a repressor protein and a silencer site. Draw a Repressor and a Silencer from the Regulator Deck, then bind the pair to your opponent\'s gene.',
                 fx: { type: 'drawOff' } }
 };
 
@@ -159,7 +159,7 @@ const blockers = id => (G && G.repressed ? G.repressed[id] : []);   // OFF cards
 const isOpen = id => !!G.chrom && G.chrom[id] === 'open';
 // The gene turns ON only if chromatin is open, all 4 regulators are ATTACHED, and no repressor is bound to the gene.
 const geneOn = id => !!baseCards[id] && isOpen(id) && baseCards[id].every(t => G.bound[id].includes(t)) && !blockers(id).length;
-const hasWon = id => !!G.mrna && G.mrna[id] >= CONFIG.MRNA_TO_WIN;
+const hasWon = id => !!G.mrna && G.prot[id] >= CONFIG.PROTEIN_TO_WIN;
 const needsFix = id => !isOpen(id) || blockers(id).length > 0;
 const canAsk = () => !!G && G.status === 'play' && G.turn === YOU && !G.pending && !G.resolving;
 
@@ -181,7 +181,8 @@ function startRound(first) {
   G.cells = shuffle(CELL_IDS.slice());
   G.chrom = { you: 'closed', bot: 'closed' };
   G.mrna = { you: 0, bot: 0 };           // transcripts made; protein is made at MRNA_TO_WIN
-  G.cap = { you: false, bot: false };    // 5' cap + poly-A tail protection against microRNA
+  G.prot = { you: 0, bot: 0 };           // proteins made by translation
+  G.blockT = { you: false, bot: false }; // translation blocked on next turn
   G.bound = { you: [], bot: [] };       // regulators attached to each gene (safe from asks and steals)
   G.repressed = { you: [], bot: [] };   // silencers/repressors bound to each gene
   G.tokens = {};
@@ -280,12 +281,25 @@ function beginTurn() {
 function produce(who) {
   botPlace();
   if (!baseCards[who]) return;
+  const nm = botName();
   if (geneOn(who)) {
-    G.mrna[who]++;
-    log(S(who, `Your gene is ON. RNA Pol II makes mRNA (${G.mrna.you}/${CONFIG.MRNA_TO_WIN}).`, `${botName()}'s gene is ON and makes mRNA (${G.mrna.bot}/${CONFIG.MRNA_TO_WIN}).`));
+    G.mrna[who] = Math.min(CONFIG.MRNA_TO_WIN, G.mrna[who] + 1);
+    log(S(who, `Transcription: your gene is ON, so mRNA is made (${G.mrna.you}).`, `${nm}'s gene is ON and makes mRNA (${G.mrna.bot}).`));
   } else if (G.mrna[who] > 0) {
     G.mrna[who]--;
-    log(S(who, 'Your gene is OFF, so no new mRNA. One transcript degrades.', `${botName()}'s gene is OFF. One of its transcripts degrades.`));
+    log(S(who, 'Your gene is OFF. No new mRNA, and one transcript degrades.', `${nm}'s gene is OFF and one transcript degrades.`));
+  }
+  if (G.mrna[who] > 0) {
+    if (G.blockT[who]) {
+      G.blockT[who] = false;
+      log(S(who, 'Translation is blocked this turn. No protein made.', `${nm}'s translation is blocked this turn.`));
+    } else {
+      G.prot[who]++;
+      log(S(who, `Translation: ribosomes make protein (${G.prot.you}/${CONFIG.PROTEIN_TO_WIN}).`, `${nm}'s ribosomes make protein (${G.prot.bot}/${CONFIG.PROTEIN_TO_WIN}).`));
+    }
+  } else if (G.prot[who] > 0) {
+    G.prot[who]--;
+    log(S(who, 'No mRNA left, so a protein is degraded.', `${nm} has no mRNA left, so a protein is degraded.`));
   }
 }
 
@@ -298,9 +312,8 @@ function fixProblem(who) {
   } else {
     const off = blockers(who);
     if (!off.length) return endTurn(who, false);
-    const t = off.shift();
-    G.deck.push(t); shuffle(G.deck);
-    log(S(who, `You pull the ${typeLabel(t)} off your gene. It goes back to the Regulator Deck.`, `${botName()} pulls the ${typeLabel(t)} off its gene and shuffles it back.`));
+    G.deck.push(...off.splice(0)); shuffle(G.deck);
+    log(S(who, 'You pull the repressor and its silencer site off your gene. Both cards go back to the Regulator Deck.', `${botName()} pulls the repressor off its gene and shuffles the cards back.`));
   }
   if (settleWin(who)) return;
   endTurn(who, false);
@@ -412,13 +425,12 @@ function attachCard(t) {
   render();
 }
 
-// Bind a silencer/repressor from your hand to the opponent's gene.
-function repressFoe(t) {
-  if (!canAsk() || !isOff(t)) return;
-  const i = hands.you.indexOf(t);
-  if (i < 0) return;
-  hands.you.splice(i, 1); G.repressed.bot.push(t);
-  log(`You bind a ${typeLabel(t)} to ${botName()}'s gene. Their gene stays OFF until they pull it off.`);
+// Bind a Silencer (DNA site) + Repressor (protein) pair to the opponent's gene. Neither works without the other.
+const hasPair = id => hands[id].includes('silencer') && hands[id].includes('repressor');
+function repressFoe() {
+  if (!canAsk() || !hasPair(YOU)) return;
+  for (const k of ['silencer', 'repressor']) { hands.you.splice(hands.you.indexOf(k), 1); G.repressed.bot.push(k); }
+  log(`You bind a repressor to a silencer site on ${botName()}'s gene. Their gene is turned down until they pull it off.`);
   render();
 }
 
@@ -434,11 +446,10 @@ function botPlace() {
   }
 }
 function botBind() {
-  for (const t of hands.bot.filter(isOff)) {
-    hands.bot.splice(hands.bot.indexOf(t), 1); G.repressed.you.push(t);
-    log(`${botName()} binds a ${typeLabel(t)} to YOUR gene! It stays OFF until you pull it off.`);
-    toast(`${botName()} bound a ${typeLabel(t)} to your gene. Spend a turn to remove it.`, 5000);
-  }
+  if (!hasPair(BOT)) return;
+  for (const k of ['silencer', 'repressor']) { hands.bot.splice(hands.bot.indexOf(k), 1); G.repressed.you.push(k); }
+  log(`${botName()} binds a repressor to a silencer site on YOUR gene! It stays turned down until you pull it off.`);
+  toast(`${botName()} bound a repressor to your gene. Spend a turn to remove it.`, 5000);
 }
 
 function botTurn() {
@@ -528,32 +539,24 @@ function runEvent(who) {
       log(`${nm} and ${foeName} swap a random card.`);
       break;
     }
-    case 'peek': {
-      if (who === YOU) {
-        const bound = G.bound.bot.length > 0, pool = bound ? G.bound.bot : hands.bot;
-        const c = pool.length ? pool[rnd(pool.length)] : null;
-        const msg = c ? `Round ${G.round} ChIP result: ${botName()} has a ${typeLabel(c)} ${bound ? 'attached to its gene' : 'in its hand'}.` : `${botName()} has nothing to show.`;
-        ui.intel.push(msg);
-        toast(msg, 7000);
-        log('You run a ChIP assay on ' + botName() + '\'s DNA.');
-      } else {
-        log(`${botName()} runs a ChIP assay on your DNA.`);
-      }
-      break;
-    }
     case 'close': {
       if (G.chrom[foe] === 'open') G.chrom[foe] = 'closed';
       log(`${nm} ${S(who, 'unleash', 'unleashes')} HDAC. ${S(foe, 'Your', botName() + '\'s')} chromatin closes into heterochromatin.`);
       break;
     }
-    case 'mirna': {
-      if (G.cap[foe]) { G.cap[foe] = false; log(`${S(foe, 'Your', botName() + '\'s')} capped mRNA resists the microRNA. Shield used up.`); }
-      else { G.mrna[foe] = Math.max(0, G.mrna[foe] - 1); log(`A microRNA and RISC cut up ${S(foe, 'your', botName() + '\'s')} mRNA. ${S(foe, 'You', botName())} ${S(foe, 'lose', 'loses')} 1 transcript.`); }
+    case 'tblock': {
+      G.blockT[foe] = true;
+      log(`${nm} ${S(who, 'shut', 'shuts')} down translation initiation. ${S(foe, 'Your', botName() + '\'s')} ribosomes stall next turn.`);
       break;
     }
-    case 'cap': {
-      G.cap[who] = true;
-      log(`${S(who, 'Your', botName() + '\'s')} mRNA gets a 5′ cap and poly-A tail.`);
+    case 'tboost': {
+      if (G.mrna[who] > 0) { G.prot[who]++; log(`${nm} ${S(who, 'load', 'loads')} ribosomes fast and ${S(who, 'make', 'makes')} an extra protein.`); }
+      else log(`${nm} ${S(who, 'have', 'has')} no mRNA to translate, so nothing happens.`);
+      break;
+    }
+    case 'proteasome': {
+      G.prot[foe] = Math.max(0, G.prot[foe] - 1);
+      log(`The proteasome destroys one of ${S(foe, 'your', botName() + '\'s')} proteins.`);
       break;
     }
     case 'closeSelf': {
@@ -562,10 +565,9 @@ function runEvent(who) {
       break;
     }
     case 'drawOff': {
-      const i = G.deck.findIndex(isOff);
-      if (i >= 0) hands[who].push(G.deck.splice(i, 1)[0]);
+      for (const k of ['repressor', 'silencer']) { const i = G.deck.indexOf(k); if (i >= 0) hands[who].push(G.deck.splice(i, 1)[0]); }
       shuffle(G.deck);
-      log(`${nm} ${S(who, 'draw', 'draws')} an OFF-switch card.`);
+      log(`${nm} ${S(who, 'draw', 'draws')} a repressor and a silencer site.`);
       break;
     }
     case 'gift': {
@@ -614,9 +616,9 @@ function cellCardHTML(id, cls = '') {
 function eventCardHTML(id) {
   const e = EVENTS[id];
   const tag = { boost: 'Helps you', attack: 'Hits your opponent', hazard: 'Hurts you' }[e.tone];
-  const lvl = { close: 'Chromatin', closeSelf: 'Chromatin', discardOpp: 'Chromatin', mirna: 'Post-transcriptional', cap: 'Post-transcriptional' }[e.fx.type] || 'Transcription';
+  const lvl = { close: 'Transcription: chromatin', closeSelf: 'Transcription: chromatin', discardOpp: 'Transcription: chromatin', tblock: 'Translation', tboost: 'Translation', proteasome: 'Post-translation' }[e.fx.type] || 'Transcription: factors';
   return `<div class="card event ${e.tone}">
-    <div class="etag">${tag} · ${lvl} level</div><div class="eicon">${e.icon}</div>
+    <div class="etag">${tag} · ${lvl}</div><div class="eicon">${e.icon}</div>
     <h3>${esc(e.title)}</h3><p>${esc(e.text)}</p></div>`;
 }
 
@@ -644,7 +646,8 @@ function panelHTML(id) {
     <div class="hearts">${heartsHTML(id)}</div>
     ${chromHTML(id)}
     ${G.repressed[id].length ? `<div class="meta chrom shut">🛑 Bound to gene: ${esc(G.repressed[id].map(typeLabel).join(', '))}</div>` : ''}
-    <div class="meta" title="mRNA copies. ${CONFIG.MRNA_TO_WIN} makes protein."><span class="pips">${Array.from({ length: CONFIG.MRNA_TO_WIN }, (_, i) => `<span class="pip mrna ${i < G.mrna[id] ? 'on' : ''}"></span>`).join('')}</span><span>mRNA${G.cap[id] ? ' 🛡️ capped' : ''}</span></div>
+    <div class="meta" title="mRNA copies. ${CONFIG.MRNA_TO_WIN} makes protein."><span class="pips">${Array.from({ length: CONFIG.MRNA_TO_WIN }, (_, i) => `<span class="pip mrna ${i < G.mrna[id] ? 'on' : ''}"></span>`).join('')}</span><span>mRNA</span></div>
+    <div class="meta" title="Proteins made. ${CONFIG.PROTEIN_TO_WIN} wins the round."><span class="pips">${Array.from({ length: CONFIG.PROTEIN_TO_WIN }, (_, i) => `<span class="pip prot ${i < G.prot[id] ? 'on' : ''}"></span>`).join('')}</span><span>protein</span></div>
     <div class="meta"><span class="backs bound" title="Attached to the gene">${Array.from({ length: G.bound[id].length }, () => '<i></i>').join('')}</span><span>${G.bound[id].length} attached${mine ? '' : ' (face down)'}</span></div>
     <div class="meta">${mine ? '' : `<span class="backs" title="${count} cards in hand">${backs}</span>`}<span>${count} in hand</span></div>
     <div class="meta" title="Consecutive misses. Reach ${CONFIG.MISSES_FOR_EVENT} and you draw an Event card."><span class="pips">${pips}</span><span>misses in a row</span></div>
@@ -675,7 +678,7 @@ function pilesHTML() {
 function baseHTML() {
   const base = baseCards.you;
   if (!base) {
-    return `<div class="basecard empty"><h3>Your cell</h3><p>Add an acetyl to open your chromatin. You will be dealt a cell and the 4 regulators its gene needs. ${esc(botName())} can't see them.</p></div>`;
+    return `<div class="basecard empty"><h3>Your cell</h3><p>Add an acetyl to open your chromatin. You will be dealt a cell and the 5 regulators its gene needs. ${esc(botName())} can't see them.</p></div>`;
   }
   const c = CELLS[cells.you];
   const slots = base.map(t => {
@@ -694,8 +697,8 @@ function baseHTML() {
         <div class="gene ${on ? 'on' : 'off'}">Gene: ${on ? 'ON, making mRNA' : 'OFF'}</div>
         <ul class="checks">
           ${chk(open, open ? 'Chromatin open (euchromatin)' : 'Chromatin closed (heterochromatin)')}
-          ${chk(got === 4, `${got} of 4 regulators attached`)}
-          ${chk(G.mrna.you >= CONFIG.MRNA_TO_WIN, `${G.mrna.you} of ${CONFIG.MRNA_TO_WIN} mRNA made`)}
+          ${chk(got === base.length, `${got} of ${base.length} regulators attached`)}
+          ${chk(G.prot.you >= CONFIG.PROTEIN_TO_WIN, `${G.mrna.you} mRNA · ${G.prot.you} of ${CONFIG.PROTEIN_TO_WIN} protein made`)}
           ${chk(!off.length, off.length ? `Repressed by: ${off.map(typeLabel).join(', ')}` : 'No repressor bound to your gene')}
         </ul></div></div>
     <div class="slots">${slots}</div></div>`;
@@ -703,7 +706,7 @@ function baseHTML() {
 
 function askHTML() {
   const ok = canAsk();
-  const groups = [['dna', 'DNA'], ['basal', 'Machinery'], ['act', 'Activators'], ['off', 'OFF switches']];
+  const groups = [['dna', 'DNA'], ['basal', 'Machinery'], ['act', 'Activators'], ['off', 'Repressor']];
   const rows = groups.map(([k, label]) => `<div class="row"><span class="rl">${label}</span><div class="opts">${
     TYPES.filter(t => REGS[t].kind === k).map(t => `<button class="sw ${ui.reg === t ? 'sel' : ''}" style="--c:${REGS[t].c}" data-act="reg" data-v="${t}" ${ok ? '' : 'disabled'}
       aria-pressed="${ui.reg === t}" title="${esc(REGS[t].role)}"><span class="ic" aria-hidden="true">${REGS[t].icon}</span>${esc(REGS[t].name)}</button>`).join('')}</div></div>`).join('');
@@ -725,7 +728,10 @@ function handHTML() {
   const need = baseCards.you || [], ok = canAsk();
   const cards = sortTypes(hands.you).map(t => {
     const dup = G.bound.you.includes(t);
-    if (isOff(t)) return `<button class="hc act" ${ok ? '' : 'disabled'} data-act="repress" data-t="${t}" title="Bind to ${esc(botName())}'s gene to turn it OFF">${cardHTML(t)}<span>Bind to ${esc(botName())}</span></button>`;
+    if (t === 'silencer' || t === 'repressor') {
+      if (hasPair(YOU)) return `<button class="hc act" ${ok ? '' : 'disabled'} data-act="repress" data-t="${t}" title="Bind the Silencer + Repressor pair to ${esc(botName())}'s gene">${cardHTML(t)}<span>Bind pair</span></button>`;
+      return `<div class="hc dim" title="${t === 'silencer' ? 'A silencer is only a DNA site. It does nothing without a repressor.' : 'A repressor needs a silencer site to bind.'}">${cardHTML(t)}<span>Needs ${t === 'silencer' ? 'repressor' : 'silencer'}</span></div>`;
+    }
     if (need.includes(t) && !dup) return `<button class="hc act" ${ok ? '' : 'disabled'} data-act="attach" data-t="${t}" title="Attach to your gene">${cardHTML(t, 'target')}<span>Attach</span></button>`;
     return `<div class="hc dim" title="Your gene has no site for this card">${cardHTML(t)}<span>${dup ? 'Spare' : 'Not needed'}</span></div>`;
   }).join('');
@@ -753,10 +759,10 @@ function rulesHTML() {
       <li><b>The idea.</b> Every cell holds the same DNA, but each cell type turns on different genes. A gene is OFF until the right regulators are all in place. Your job is to switch yours ON.</li>
       <li><b>Lives.</b> You and ${esc(botName())} each have ${CONFIG.STARTING_LIVES}. Lose a round, lose a life. At 0 you're out.</li>
       <li><b>Start: open the chromatin.</b> DNA starts wrapped tightly around histones (heterochromatin), and no gene can be read. Add an <b>acetyl (Ac)</b> to loosen the histones. The DNA becomes euchromatin, and everything else can begin. You are dealt a <b>cell card</b> (liver, muscle, skin...) and ${CONFIG.HAND_SIZE} regulator cards.</li>
-      <li><b>Goal.</b> Your cell's gene needs 4 specific regulators: an activator for your cell type plus DNA elements and machinery. <b>Attach</b> all 4 to your gene (free, any time on your turn, chromatin must be open) and the gene turns ON, as long as nothing is repressing it. An ON gene makes 1 mRNA at the start of each of your turns. Make ${CONFIG.MRNA_TO_WIN} and your protein is made. An OFF gene makes nothing and its mRNA degrades, so you must keep it ON.</li>
+      <li><b>Goal.</b> Your cell's gene needs 5 specific regulators: a cell-specific activator and the enhancer it binds, a coactivator, the promoter, and the Pol II machinery. <b>Attach</b> all 5 to your gene (free, any time on your turn, chromatin must be open) and the gene turns ON, as long as nothing is repressing it. At the start of each of your turns an ON gene makes mRNA (transcription), mRNA makes protein (translation), and you win with ${CONFIG.PROTEIN_TO_WIN} proteins. An OFF gene makes nothing and your mRNA and protein break down, so you must keep it ON. Events can hit every stage.</li>
       <li><b>Attached cards are safe.</b> Only cards in your hand can be asked for or stolen. Your attached cards are face up for you and face down for ${esc(botName())}. Cards in your hand that your gene has no site for are just trade bait.</li>
       <li><b>Your turn.</b> Ask ${esc(botName())} for one regulator. If they have it, they hand it over. If not, you draw from the Regulator Deck.</li>
-      <li><b>Silencers and repressors.</b> These are OFF switches, and cells need them to keep the wrong genes off. In this game you can <b>bind</b> one to your opponent's gene to shut it OFF. They must spend a turn pulling it off. ${esc(botName())} can do the same to you.</li>
+      <li><b>Silencers and repressors.</b> A silencer is just a DNA site, and it does nothing alone. A repressor protein does nothing without a site to bind. Hold both and you can <b>bind the pair</b> to your opponent's gene to turn it down. They must spend a turn pulling it off. ${esc(botName())} can do the same to you.</li>
       <li><b>Events.</b> Miss ${CONFIG.MISSES_FOR_EVENT} times in a row and you draw an Event card: something happening in the body, like hormones, UV, DNA methylation (can knock an attached card off) or the HDAC enzyme that closes chromatin again. Closed chromatin costs you a turn to re-acetylate.</li>
       <li><b>Turns alternate</b>${CONFIG.GO_AGAIN_ON_HIT ? ', but a hit lets you ask again' : ' after every ask'}.</li>
     </ol>
@@ -766,19 +772,22 @@ function rulesHTML() {
 
 function guideHTML() {
   return overlay(`<h2>Biology guide</h2>
-    <p class="muted">Every cell has the same DNA. Most genes are OFF most of the time, and a gene turns ON only when several signals line up in the right cell.</p>
+    <p class="muted">Organized by the stages in the Amoeba Sisters' Gene Expression and Regulation video. The game covers transcription, translation and post-translation. <b>Gene expression</b> is using a gene's information to make a functional product, usually a protein. <b>Gene regulation</b> controls whether, when and how much. Every cell has the same DNA, and most genes are OFF most of the time.</p>
     <ol class="rules">
-      <li><b>Level 1: chromatin (is the DNA reachable?)</b> Histone acetyltransferases (HATs) add acetyl groups to histone tails, which cancels their positive charge so DNA loosens from tight heterochromatin into open euchromatin. HDAC enzymes remove acetyls, and DNA methylation tags DNA for silencing, so chromatin closes and the gene goes OFF. <i>Game: the Ac token, HDAC, DNA methylation, starvation.</i></li>
-      <li><b>Level 2: transcription (is the gene being read?)</b> The promoter is DNA where general transcription factors and RNA polymerase II assemble. An enhancer is DNA, often far from the gene, where activator proteins bind to boost transcription. Activators differ by cell type, which is why a liver cell and a muscle cell turn on different genes. Coactivators link activators to the machinery. Silencers are DNA sites where repressor proteins bind to shut transcription down. <i>Game: the regulator cards and attaching them.</i></li>
-      <li><b>Level 3: post-transcriptional (does the mRNA survive?)</b> A 5′ cap and poly-A tail protect mRNA from degradation. microRNAs guide the RISC complex to matching mRNA, which is then cut or blocked. mRNA doesn't last forever, so a gene has to keep being transcribed. <i>Game: mRNA meter, microRNA, cap and tail.</i></li>
+      <li><b>Transcription level: is the gene being read?</b>
+        <i>Chromatin:</i> histone acetyltransferases add acetyl groups to histone tails, so DNA loosens from tight heterochromatin into open euchromatin. HDACs remove acetyls and DNA methylation tags DNA for silencing, so chromatin closes. <i>Game: the Ac token, HDAC, methylation.</i><br>
+        <i>Transcription factors:</i> the promoter is where general transcription factors and RNA polymerase II assemble. An enhancer is only DNA, often far from the gene. It works when activator proteins bind it, so an enhancer and its activator are a pair, and neither does much alone. Activators differ by cell type, so different cells turn on different genes. Coactivators do not bind DNA themselves. They attach to activators and help the gene turn on, for example by recruiting HATs and linking to the machinery. Mediator is a large coactivator complex that bridges the activators at the enhancer to Pol II at the promoter as DNA loops, which is how a faraway enhancer reaches the gene. A silencer is a DNA site that a repressor protein binds to lower transcription. A silencer alone does nothing, and a repressor can act in several ways, so it is often a dimmer, not a switch. <i>Game: regulator cards, attaching, silencer and repressor pair, and the mRNA meter (transcription makes mRNA, and an OFF gene lets its mRNA break down).</i></li>
+      <li><b>Translation level: do ribosomes make protein?</b> Cells can control translation initiation. For example, under stress, initiation factors such as eIF-2 can be modified so most translation shuts down. <i>Game: translation block, initiation complex.</i></li>
+      <li><b>Post-translation: is the protein active and stable?</b> Proteins are folded and modified (for example by chaperones or phosphorylation) to work. Ubiquitin tags proteins for the proteasome to break down. <i>Game: ubiquitin and proteasome.</i></li>
     </ol>
+    <p class="muted">Eukaryotes have many chances to regulate expression. Prokaryotes mostly regulate transcription, often with operons. The game does not include operons.</p>
     <h3>Where the game simplifies</h3>
     <ol class="rules">
       <li>Promoters and enhancers are DNA sequences that are always in the gene. The cards stand for the right proteins being bound there.</li>
-      <li>Real genes use dozens of factors, and every gene needs RNA polymerase II and general TFs. Recipes here differ to show cell-specific control.</li>
+      <li>Real genes use dozens of factors. Here every gene needs the same 4 cards plus its own activator, which is the cell-specific part. Mediator is folded into the Coactivator card, and Pol II and the general TFs share a card.</li>
       <li>One acetyl does not open a whole genome. Histone marks are many, local and gradual.</li>
-      <li>HDAC, methylation, repressors and microRNAs are a cell's own regulators, not attacks from a rival cell. Cells do not compete over factors.</li>
-      <li>Real regulation is continuous and simultaneous, not turn by turn.</li>
+      <li>HDAC, methylation, repressors and the proteasome are a cell's own regulators, not attacks from a rival cell. Cells do not compete over factors.</li>
+      <li>Real regulation is continuous and simultaneous, not turn by turn, and expression does not stop at 3 proteins.</li>
     </ol>
     <button class="primary" data-act="closeguide">Got it</button>`, 'wide');
 }
