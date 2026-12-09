@@ -141,7 +141,7 @@ button:disabled { cursor: not-allowed; }
 /* ---------- cards ---------- */
 .card.type {
   width: var(--card-w); height: var(--card-h); background: var(--glass); color: var(--ink); border-radius: 12px;
-  border-top: 8px solid var(--c); display: grid; grid-template-rows: 1fr auto; justify-items: center; padding: 6px 4px 8px;
+  border-top: 8px solid var(--c); display: grid; grid-template-rows: 1fr auto auto; justify-items: center; padding: 6px 4px 6px;
   box-shadow: 0 4px 10px rgba(0, 0, 0, .3); position: relative;
 }
 .card.type .ricon { font-size: 2.3rem; line-height: 1; align-self: center; }
@@ -274,3 +274,11 @@ button:disabled { cursor: not-allowed; }
 .slot.ready .mark { color: var(--you); font-weight: 700; font-size: .85rem; }
 .backs.bound i { border-color: var(--you); }
 .panel.them .backs.bound i { border-color: var(--them); }
+
+.ktag { font-size: .55rem; font-weight: 600; opacity: .65; }
+.card.type.mini .ktag { display: none; }
+.pip.mrna { border-color: var(--you); }
+.pip.mrna.on { background: var(--you); border-color: var(--you); }
+.panel.them .pip.mrna { border-color: var(--them); }
+.panel.them .pip.mrna.on { background: var(--them); border-color: var(--them); }
+.modal h3 { margin-top: 4px; }
