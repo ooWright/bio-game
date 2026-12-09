@@ -9,6 +9,7 @@ const CONFIG = {
   STARTING_LIVES: 3,
   HAND_SIZE: 5,            // regulator cards drawn once your chromatin is open
   COPIES_PER_REG: 3,       // copies of each regulator card in the Regulator Deck
+  MRNA_TO_WIN: 3,          // mRNA copies needed (the gene must stay ON across turns) to make protein
   MISSES_FOR_EVENT: 3,     // "no"s in a row before the asker draws an Event card
   GO_AGAIN_ON_HIT: false,  // true = a "yes" lets the asker ask again
   BOT_NAME: 'Helix',
@@ -110,6 +111,12 @@ const EVENTS = {
   oops:       { n: 1, tone: 'hazard', icon: '😵', title: 'Stress hormone',
                 text: 'Stress signals flood in and add noise. Your opponent draws 1 extra regulator card.',
                 fx: { type: 'gift' } },
+  mirna:      { n: 2, tone: 'attack', icon: '✂️', title: 'microRNA',
+                text: 'A microRNA pairs with your opponent\'s mRNA and the RISC complex cuts it up. They lose 1 mRNA. (Blocked if their mRNA has a cap and tail.)',
+                fx: { type: 'mirna' } },
+  cap:        { n: 1, tone: 'boost', icon: '🛡️', title: '5′ cap and poly-A tail',
+                text: 'Your mRNA is capped and given a poly-A tail, which protects it from degradation. The next microRNA attack on you is blocked.',
+                fx: { type: 'cap' } },
   starve:     { n: 1, tone: 'hazard', icon: '🥀', title: 'Starvation',
                 text: 'With no fuel, your own chromatin tightens into heterochromatin. You must spend a turn adding a new acetyl.',
                 fx: { type: 'closeSelf' } },
@@ -140,7 +147,7 @@ let hands = { you: [], bot: [] };           // each side's type cards
 let baseCards = { you: null, bot: null };   // each side's secret list of 4 required regulators
 let cells = { you: null, bot: null };       // each side's cell card (id from CELLS)
 let epoch = 0;                              // bumps on every new round/game so stale timers do nothing
-const ui = { reg: null, tutor: null, showRules: false, intel: [], confirmConcede: false };
+const ui = { reg: null, tutor: null, showRules: false, showGuide: false, intel: [], confirmConcede: false };
 
 function log(msg) { G.log.push(msg); if (G.log.length > 60) G.log.shift(); }
 function say(text, cls = 'wait') { G.msg = text; G.cls = cls; }
@@ -151,7 +158,8 @@ function later(fn, ms = CONFIG.STEP_DELAY) {
 const blockers = id => (G && G.repressed ? G.repressed[id] : []);   // OFF cards bound to this player's gene
 const isOpen = id => !!G.chrom && G.chrom[id] === 'open';
 // The gene turns ON only if chromatin is open, all 4 regulators are ATTACHED, and no repressor is bound to the gene.
-const hasWon = id => !!baseCards[id] && isOpen(id) && baseCards[id].every(t => G.bound[id].includes(t)) && !blockers(id).length;
+const geneOn = id => !!baseCards[id] && isOpen(id) && baseCards[id].every(t => G.bound[id].includes(t)) && !blockers(id).length;
+const hasWon = id => !!G.mrna && G.mrna[id] >= CONFIG.MRNA_TO_WIN;
 const needsFix = id => !isOpen(id) || blockers(id).length > 0;
 const canAsk = () => !!G && G.status === 'play' && G.turn === YOU && !G.pending && !G.resolving;
 
@@ -172,6 +180,8 @@ function startRound(first) {
   G.eventsUsed = [];
   G.cells = shuffle(CELL_IDS.slice());
   G.chrom = { you: 'closed', bot: 'closed' };
+  G.mrna = { you: 0, bot: 0 };           // transcripts made; protein is made at MRNA_TO_WIN
+  G.cap = { you: false, bot: false };    // 5' cap + poly-A tail protection against microRNA
   G.bound = { you: [], bot: [] };       // regulators attached to each gene (safe from asks and steals)
   G.repressed = { you: [], bot: [] };   // silencers/repressors bound to each gene
   G.tokens = {};
@@ -223,7 +233,7 @@ function endRound(winner, conceded = false) {
   G.pending = null; G.turn = null; G.resolving = false;
   G.status = G.lives[loser] <= 0 ? 'gameOver' : 'roundOver';
   G.result = { winner, loser, conceded, base: conceded ? null : sortTypes(baseCards[winner]), cell: cells[winner] };
-  log(S(winner, `Your gene turns ON! ${botName()} loses a life.`, `${botName()}'s gene turns ON! You lose a life.`));
+  log(S(winner, `Your protein is made! ${botName()} loses a life.`, `${botName()} makes its protein! You lose a life.`));
   render();
 }
 
@@ -251,6 +261,7 @@ function concede() {
 function beginTurn() {
   if (G.status !== 'play') return;
   G.resolving = false;
+  produce(G.turn);
   if (settleWin(G.turn)) return;
   if (G.turn === BOT) {
     G.resolving = true;
@@ -262,6 +273,19 @@ function beginTurn() {
   } else {
     say(needsFix(YOU) ? 'Your gene is stuck OFF. Fix the problem below, or keep asking.' : 'Your turn. Pick a regulator, then ask.', 'go');
     render();
+  }
+}
+
+// Start of each turn: an ON gene makes mRNA; an OFF gene makes none and its mRNA degrades.
+function produce(who) {
+  botPlace();
+  if (!baseCards[who]) return;
+  if (geneOn(who)) {
+    G.mrna[who]++;
+    log(S(who, `Your gene is ON. RNA Pol II makes mRNA (${G.mrna.you}/${CONFIG.MRNA_TO_WIN}).`, `${botName()}'s gene is ON and makes mRNA (${G.mrna.bot}/${CONFIG.MRNA_TO_WIN}).`));
+  } else if (G.mrna[who] > 0) {
+    G.mrna[who]--;
+    log(S(who, 'Your gene is OFF, so no new mRNA. One transcript degrades.', `${botName()}'s gene is OFF. One of its transcripts degrades.`));
   }
 }
 
@@ -522,6 +546,16 @@ function runEvent(who) {
       log(`${nm} ${S(who, 'unleash', 'unleashes')} HDAC. ${S(foe, 'Your', botName() + '\'s')} chromatin closes into heterochromatin.`);
       break;
     }
+    case 'mirna': {
+      if (G.cap[foe]) { G.cap[foe] = false; log(`${S(foe, 'Your', botName() + '\'s')} capped mRNA resists the microRNA. Shield used up.`); }
+      else { G.mrna[foe] = Math.max(0, G.mrna[foe] - 1); log(`A microRNA and RISC cut up ${S(foe, 'your', botName() + '\'s')} mRNA. ${S(foe, 'You', botName())} ${S(foe, 'lose', 'loses')} 1 transcript.`); }
+      break;
+    }
+    case 'cap': {
+      G.cap[who] = true;
+      log(`${S(who, 'Your', botName() + '\'s')} mRNA gets a 5′ cap and poly-A tail.`);
+      break;
+    }
     case 'closeSelf': {
       G.chrom[who] = 'closed';
       log(`${S(who, 'Your', botName() + '\'s')} chromatin tightens into heterochromatin.`);
@@ -567,7 +601,7 @@ function takeFromDeck(who, card, publicCard) {
 function cardHTML(t, cls = '') {
   const r = REGS[t];
   return `<div class="card type ${cls}" style="--c:${r.c}" role="img" aria-label="${esc(r.name)}: ${esc(r.role)}" title="${esc(r.role)}">
-    <span class="ricon" aria-hidden="true">${r.icon}</span><span class="clabel">${esc(r.name)}</span></div>`;
+    <span class="ricon" aria-hidden="true">${r.icon}</span><span class="clabel">${esc(r.name)}</span><span class="ktag">${KIND_TAG[r.kind]}</span></div>`;
 }
 
 function cellCardHTML(id, cls = '') {
@@ -580,8 +614,9 @@ function cellCardHTML(id, cls = '') {
 function eventCardHTML(id) {
   const e = EVENTS[id];
   const tag = { boost: 'Helps you', attack: 'Hits your opponent', hazard: 'Hurts you' }[e.tone];
+  const lvl = { close: 'Chromatin', closeSelf: 'Chromatin', discardOpp: 'Chromatin', mirna: 'Post-transcriptional', cap: 'Post-transcriptional' }[e.fx.type] || 'Transcription';
   return `<div class="card event ${e.tone}">
-    <div class="etag">${tag}</div><div class="eicon">${e.icon}</div>
+    <div class="etag">${tag} · ${lvl} level</div><div class="eicon">${e.icon}</div>
     <h3>${esc(e.title)}</h3><p>${esc(e.text)}</p></div>`;
 }
 
@@ -609,6 +644,7 @@ function panelHTML(id) {
     <div class="hearts">${heartsHTML(id)}</div>
     ${chromHTML(id)}
     ${G.repressed[id].length ? `<div class="meta chrom shut">🛑 Bound to gene: ${esc(G.repressed[id].map(typeLabel).join(', '))}</div>` : ''}
+    <div class="meta" title="mRNA copies. ${CONFIG.MRNA_TO_WIN} makes protein."><span class="pips">${Array.from({ length: CONFIG.MRNA_TO_WIN }, (_, i) => `<span class="pip mrna ${i < G.mrna[id] ? 'on' : ''}"></span>`).join('')}</span><span>mRNA${G.cap[id] ? ' 🛡️ capped' : ''}</span></div>
     <div class="meta"><span class="backs bound" title="Attached to the gene">${Array.from({ length: G.bound[id].length }, () => '<i></i>').join('')}</span><span>${G.bound[id].length} attached${mine ? '' : ' (face down)'}</span></div>
     <div class="meta">${mine ? '' : `<span class="backs" title="${count} cards in hand">${backs}</span>`}<span>${count} in hand</span></div>
     <div class="meta" title="Consecutive misses. Reach ${CONFIG.MISSES_FOR_EVENT} and you draw an Event card."><span class="pips">${pips}</span><span>misses in a row</span></div>
@@ -650,15 +686,16 @@ function baseHTML() {
   const got = base.filter(t => G.bound.you.includes(t)).length;
   const off = blockers(YOU);
   const open = isOpen(YOU);
-  const on = hasWon(YOU);
+  const on = geneOn(YOU);
   const chk = (ok, text) => `<li class="${ok ? 'ok' : 'no'}"><b>${ok ? '✓' : '✗'}</b> ${text}</li>`;
   return `<div class="basecard"><div class="bchead"><h3>Your cell: ${esc(c.name)}</h3><span>Goal: turn the ${esc(c.gene)} ON · secret</span></div>
     <div class="cellrow">${cellCardHTML(cells.you)}
       <div class="cellinfo"><p class="muted">${esc(c.why)}</p>
-        <div class="gene ${on ? 'on' : 'off'}">Gene: ${on ? 'ON' : 'OFF'}</div>
+        <div class="gene ${on ? 'on' : 'off'}">Gene: ${on ? 'ON, making mRNA' : 'OFF'}</div>
         <ul class="checks">
           ${chk(open, open ? 'Chromatin open (euchromatin)' : 'Chromatin closed (heterochromatin)')}
           ${chk(got === 4, `${got} of 4 regulators attached`)}
+          ${chk(G.mrna.you >= CONFIG.MRNA_TO_WIN, `${G.mrna.you} of ${CONFIG.MRNA_TO_WIN} mRNA made`)}
           ${chk(!off.length, off.length ? `Repressed by: ${off.map(typeLabel).join(', ')}` : 'No repressor bound to your gene')}
         </ul></div></div>
     <div class="slots">${slots}</div></div>`;
@@ -716,7 +753,7 @@ function rulesHTML() {
       <li><b>The idea.</b> Every cell holds the same DNA, but each cell type turns on different genes. A gene is OFF until the right regulators are all in place. Your job is to switch yours ON.</li>
       <li><b>Lives.</b> You and ${esc(botName())} each have ${CONFIG.STARTING_LIVES}. Lose a round, lose a life. At 0 you're out.</li>
       <li><b>Start: open the chromatin.</b> DNA starts wrapped tightly around histones (heterochromatin), and no gene can be read. Add an <b>acetyl (Ac)</b> to loosen the histones. The DNA becomes euchromatin, and everything else can begin. You are dealt a <b>cell card</b> (liver, muscle, skin...) and ${CONFIG.HAND_SIZE} regulator cards.</li>
-      <li><b>Goal.</b> Your cell's gene needs 4 specific regulators: an activator for your cell type plus DNA elements and machinery. <b>Attach</b> all 4 to your gene (free, any time on your turn, chromatin must be open) and the gene turns ON, as long as nothing is repressing it.</li>
+      <li><b>Goal.</b> Your cell's gene needs 4 specific regulators: an activator for your cell type plus DNA elements and machinery. <b>Attach</b> all 4 to your gene (free, any time on your turn, chromatin must be open) and the gene turns ON, as long as nothing is repressing it. An ON gene makes 1 mRNA at the start of each of your turns. Make ${CONFIG.MRNA_TO_WIN} and your protein is made. An OFF gene makes nothing and its mRNA degrades, so you must keep it ON.</li>
       <li><b>Attached cards are safe.</b> Only cards in your hand can be asked for or stolen. Your attached cards are face up for you and face down for ${esc(botName())}. Cards in your hand that your gene has no site for are just trade bait.</li>
       <li><b>Your turn.</b> Ask ${esc(botName())} for one regulator. If they have it, they hand it over. If not, you draw from the Regulator Deck.</li>
       <li><b>Silencers and repressors.</b> These are OFF switches, and cells need them to keep the wrong genes off. In this game you can <b>bind</b> one to your opponent's gene to shut it OFF. They must spend a turn pulling it off. ${esc(botName())} can do the same to you.</li>
@@ -725,6 +762,25 @@ function rulesHTML() {
     </ol>
     <p class="muted">Simplified on purpose: real genes need more than four factors, but the ON/OFF logic is the same. Every ask also hints at your cell type, and ${esc(botName())} sometimes bluffs.</p>
     <button class="primary" data-act="closerules">Got it</button>`, 'wide');
+}
+
+function guideHTML() {
+  return overlay(`<h2>Biology guide</h2>
+    <p class="muted">Every cell has the same DNA. Most genes are OFF most of the time, and a gene turns ON only when several signals line up in the right cell.</p>
+    <ol class="rules">
+      <li><b>Level 1: chromatin (is the DNA reachable?)</b> Histone acetyltransferases (HATs) add acetyl groups to histone tails, which cancels their positive charge so DNA loosens from tight heterochromatin into open euchromatin. HDAC enzymes remove acetyls, and DNA methylation tags DNA for silencing, so chromatin closes and the gene goes OFF. <i>Game: the Ac token, HDAC, DNA methylation, starvation.</i></li>
+      <li><b>Level 2: transcription (is the gene being read?)</b> The promoter is DNA where general transcription factors and RNA polymerase II assemble. An enhancer is DNA, often far from the gene, where activator proteins bind to boost transcription. Activators differ by cell type, which is why a liver cell and a muscle cell turn on different genes. Coactivators link activators to the machinery. Silencers are DNA sites where repressor proteins bind to shut transcription down. <i>Game: the regulator cards and attaching them.</i></li>
+      <li><b>Level 3: post-transcriptional (does the mRNA survive?)</b> A 5′ cap and poly-A tail protect mRNA from degradation. microRNAs guide the RISC complex to matching mRNA, which is then cut or blocked. mRNA doesn't last forever, so a gene has to keep being transcribed. <i>Game: mRNA meter, microRNA, cap and tail.</i></li>
+    </ol>
+    <h3>Where the game simplifies</h3>
+    <ol class="rules">
+      <li>Promoters and enhancers are DNA sequences that are always in the gene. The cards stand for the right proteins being bound there.</li>
+      <li>Real genes use dozens of factors, and every gene needs RNA polymerase II and general TFs. Recipes here differ to show cell-specific control.</li>
+      <li>One acetyl does not open a whole genome. Histone marks are many, local and gradual.</li>
+      <li>HDAC, methylation, repressors and microRNAs are a cell's own regulators, not attacks from a rival cell. Cells do not compete over factors.</li>
+      <li>Real regulation is continuous and simultaneous, not turn by turn.</li>
+    </ol>
+    <button class="primary" data-act="closeguide">Got it</button>`, 'wide');
 }
 
 function tutorHTML() {
@@ -741,9 +797,9 @@ function eventModalHTML() {
 
 function resultHTML() {
   const r = G.result, iWon = r.winner === YOU, over = G.status === 'gameOver';
-  const title = over ? (iWon ? 'You win the game!' : `${botName()} wins the game`) : (iWon ? 'Your gene is ON!' : `${botName()}'s gene is ON`);
+  const title = over ? (iWon ? 'You win the game!' : `${botName()} wins the game`) : (iWon ? 'Your gene is expressed!' : `${botName()} expressed its gene`);
   const reveal = r.base
-    ? `<p>${iWon ? 'Your' : esc(botName()) + '\'s'} ${esc(CELLS[r.cell].gene)} switched ON in a ${esc(CELLS[r.cell].name)}:</p><div class="revealrow">${r.base.map(t => cardHTML(t, 'mini')).join('')}</div>`
+    ? `<p>${iWon ? 'Your' : esc(botName()) + '\'s'} ${esc(CELLS[r.cell].gene)} switched ON in a ${esc(CELLS[r.cell].name)}:</p><div class="revealrow">${r.base.map(t => cardHTML(t, 'mini')).join('')}</div><p class="muted">Every cell carries every gene. This ${esc(CELLS[r.cell].name)} could read ${esc(CELLS[r.cell].gene)} because it had its own activator (${esc(typeLabel(CELLS[r.cell].need[0]))}). A cell without that activator would leave the gene OFF.</p>`
     : `<p class="muted">You gave up the round.</p>`;
   const lives = [YOU, BOT].map(id => `<div class="lr"><b>${id === YOU ? 'You' : esc(botName())}</b><span class="hearts">${heartsHTML(id)}</span></div>`).join('');
   return overlay(`<h2>${title}</h2>${reveal}<div class="livesrow">${lives}</div>
@@ -751,6 +807,7 @@ function resultHTML() {
 }
 
 function modalHTML() {
+  if (ui.showGuide) return guideHTML();
   if (ui.showRules) return rulesHTML();
   if (G.status === 'roundOver' || G.status === 'gameOver') return resultHTML();
   if (ui.tutor) return tutorHTML();
@@ -764,7 +821,7 @@ function gameHTML() {
     <header class="topbar">
       <div class="logo">Gene<span>Pool</span></div>
       <div class="topmeta">Round ${G.round} · vs ${esc(botName())}</div>
-      <div class="topbtns"><button class="ghost" data-act="restart">New game</button><button class="ghost" data-act="rules">Rules</button></div>
+      <div class="topbtns"><button class="ghost" data-act="restart">New game</button><button class="ghost" data-act="guide">Biology guide</button><button class="ghost" data-act="rules">Rules</button></div>
     </header>
     <section class="duel">${panelHTML(BOT)}${panelHTML(YOU)}</section>
     <div class="banner ${msg.c}" role="status">${esc(msg.t)}${lastEventHTML()}</div>
@@ -811,6 +868,8 @@ document.addEventListener('click', e => {
     case 'concede': ui.confirmConcede = false; concede(); break;
     case 'next': startNext(); break;
     case 'restart': if (window.confirm('Start a brand new game? Current progress will be lost.')) newGame(); break;
+    case 'guide': ui.showGuide = true; render(); break;
+    case 'closeguide': ui.showGuide = false; render(); break;
     case 'rules': ui.showRules = true; render(); break;
     case 'closerules': ui.showRules = false; render(); break;
   }
